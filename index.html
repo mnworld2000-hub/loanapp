@@ -72,7 +72,7 @@ const kvGet=k=>tx('kv','readonly',s=>s.get(k));
 const kvSet=(k,v)=>tx('kv','readwrite',s=>s.put(v,k));
 
 /* ============ state ============ */
-const S={user:null,token:null,snap:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,online:navigator.onLine,toast:'',draft:{}};
+const S={hist:null,user:null,token:null,snap:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,online:navigator.onLine,toast:'',draft:{}};
 
 async function api(action,body){
   if(!window.APP_CONFIG.API_URL)throw new Error('API address is not set in config.js');
@@ -133,6 +133,7 @@ function render(){
   const wk=sn.weeks.find(w=>w.week_date===sn.week_date);
   const closed=wk&&wk.status==='closed';
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
+  if(S.hist){a.innerHTML=historyView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory();return}
   a.innerHTML=`
   <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?'More':'Collection')}</h1>
   <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div>
@@ -186,7 +187,7 @@ function collectView(closed){
     const paid=l.paid_week+pp;const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
     const saved=l.entries.map(e=>`<span class="chip ok">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
     const pq=pend.map(o=>`<span class="chip warn">${inr(o.amount)} ${o.mode==='upi'?'UPI':'cash'} ${o.failed?'rejected':'waiting'}</span>`).join(' ');
-    return`<div class="card ${l.overdue?'od':''}"><div class="row"><div><p class="nm">${esc(l.customer)}</p>
+    return`<div class="card ${l.overdue?'od':''}"><div class="row"><div data-h="${l.loan_id}" style="cursor:pointer;flex:1"><p class="nm">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>
     <p class="sub">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
     <span class="chip">Bal ${inr(l.balance-pp)}</span></div>
     ${saved||pq?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${pq}</div>`:''}
@@ -201,6 +202,7 @@ function bindCollect(closed){
   $('#q').oninput=e=>{S.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)};
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   $('#newloan').onclick=()=>newLoanModal();
+  document.querySelectorAll('[data-h]').forEach(d=>d.onclick=()=>openHistory(d.dataset.h));
   document.querySelectorAll('[data-a]').forEach(i=>i.oninput=()=>{(S.draft[i.dataset.a]=S.draft[i.dataset.a]||{mode:'cash'}).amt=i.value});
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const[id,m]=b.dataset.m.split(':');(S.draft[id]=S.draft[id]||{amt:''}).mode=m;render()});
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{
@@ -305,6 +307,44 @@ function bindMore(){
   $('#wk').onchange=async e=>{try{await loadSnap(e.target.value);S.tab='cash';render()}catch(x){toast(x.message)}};
   const b=$('#nws');if(b)b.onclick=async()=>{try{const j=await api('weekStart',{week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0});S.snap=j.snapshot;await kvSet('snap',S.snap);S.tab='collect';toast('Week started');render()}catch(x){toast(x.message)}};
   $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. Sign out anyway?'))return;logout()};
+}
+
+/* ---- loan history ---- */
+async function openHistory(id){
+  const l=S.snap.loans.find(x=>x.loan_id===id);
+  S.hist={loading:true,loan_id:id,customer:l?l.customer:'',scroll:window.scrollY};render();
+  try{
+    if(!navigator.onLine)throw new Error('You need signal to see the history');
+    const j=await api('loanHistory',{loan_id:id});
+    S.hist=Object.assign({scroll:S.hist.scroll},j.history);
+  }catch(e){S.hist.loading=false;S.hist.error=e.message}
+  render();
+}
+function closeHistory(){const y=S.hist&&S.hist.scroll||0;S.hist=null;render();window.scrollTo(0,y)}
+function historyView(){
+  const h=S.hist;
+  const top=`<header><div class="row"><button class="sm" id="hb">&larr; Back</button>${h.status?`<span class="chip ${h.status==='open'?'ok':''}">${h.status==='open'?'Open':'Closed'}</span>`:''}</div>
+  <h1 style="margin-top:8px">${esc(h.customer||'')}</h1>${h.route?`<p class="sub">${h.agent?'Agent '+esc(h.agent)+' · ':''}route ${esc(h.route)}${h.start_date?' · started '+fmtDate(h.start_date):''}</p>`:''}</header>`;
+  if(h.loading)return top+'<main><div class="empty">Loading…</div></main>';
+  if(h.error)return top+`<main><div class="empty">${esc(h.error)}</div></main>`;
+  const met=(l,v)=>`<div class="card" style="margin:0;padding:10px"><div class="sub" style="margin:0">${l}</div><div style="font-size:16px;font-weight:600">${v}</div></div>`;
+  const given=h.given.length?h.given.map(g=>`<div class="card"><div class="row"><div><p class="nm">${fmtDate(g.week_date)}</p><p class="sub">Writing charge ${inr(g.charge)} · waived ${inr(g.waived)}</p></div><b>${inr(g.adapu)}</b></div></div>`).join(''):'<div class="card"><p class="sub" style="margin:0">Loan given: not recorded</p></div>';
+  const lines=h.lines.map(x=>{
+    const en=x.entries.map(e=>`<span class="chip">${e.mode==='upi'?'UPI':'Cash'}</span> <span class="sub">${e.imported?'imported from Excel':'by '+esc(e.by)+(e.at?' · '+esc(e.at.slice(11,16)):'')}</span>${S.user.role==='admin'&&x.week_status==='open'&&!e.imported?` <a href="#" data-rev="${esc(e.id)}" style="color:var(--pri);font-size:12px">undo</a>`:''}`).join('<br>');
+    const none=!x.entries.length&&!x.amount;
+    return`<div class="card"><div class="row"><div><p class="nm">${fmtDate(x.week_date)}</p><p class="sub">${none?'No payment · week missed':en||'&nbsp;'}${x.reversals?' · '+x.reversals+' undone':''}</p></div>
+    <div style="text-align:right"><b style="${none?'color:var(--mut)':''}">${inr(x.amount)}</b><p class="sub" style="margin:0">Balance ${inr(x.balance)}</p></div></div></div>`}).join('');
+  return top+`<main><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">${met('Payable',inr(h.payable))}${met('Balance',inr(h.balance))}${met('Weekly',inr(h.weekly_amt))}${met('Paid so far',inr(h.paid))}</div>
+  <p class="sub" style="margin:8px 2px">Loan given</p>${given}
+  <p class="sub" style="margin:8px 2px">Payments · newest first</p>${lines||'<div class="empty">No weeks yet.</div>'}</main>`;
+}
+function bindHistory(){
+  $('#hb').onclick=closeHistory;
+  document.querySelectorAll('[data-rev]').forEach(a=>a.onclick=async e=>{e.preventDefault();
+    if(!confirm('Undo this payment?'))return;
+    try{await api('reversePayment',{entry_id:a.dataset.rev,new_entry_id:uid(),week_date:S.snap.week_date});
+      const j=await api('loanHistory',{loan_id:S.hist.loan_id});S.hist=Object.assign({scroll:S.hist.scroll},j.history);
+      const sj=await api('snapshot',{week_date:S.snap.week_date});S.snap=sj.snapshot;await kvSet('snap',S.snap);render()}catch(x){toast(x.message)}});
 }
 
 /* ============ boot ============ */
