@@ -8,6 +8,20 @@ function weeksElapsed_(week, start) {
   return Math.floor((Date.parse(week) - Date.parse(start)) / 604800000);
 }
 
+/** Routes in visiting order for a week: the latest saved order that starts on or before that week. */
+function routesFor_(db, week) {
+  const rows = (db.routeorder || []).filter(function (o) { return o.week_date <= week; })
+    .sort(function (a, b) { return a.week_date < b.week_date ? -1 : 1; });
+  if (!rows.length) return db.routes;
+  const ids = String(rows[rows.length - 1].route_ids).split(',').map(function (s) { return s.trim(); });
+  const byId = {};
+  db.routes.forEach(function (r) { byId[r.route_id] = r; });
+  const out = [];
+  ids.forEach(function (id) { if (byId[id]) { out.push(byId[id]); delete byId[id]; } });
+  db.routes.forEach(function (r) { if (byId[r.route_id]) out.push(r); });
+  return out;
+}
+
 function chargeOf_(d, pct) { return (d.charge === null || d.charge === undefined) ? d.adapu * pct : d.charge; }
 
 function cashBook_(db, week, memo) {
@@ -27,7 +41,7 @@ function cashBook_(db, week, memo) {
     totalOpening = pc ? pc.expected_cash : 0;
   }
   let open = wk.first_route_opening;
-  const lines = db.routes.map(function (r) {
+  const lines = routesFor_(db, week).map(function (r) {
     const coll = sum_(db.payments.filter(function (p) { return p.week_date === week && loanRoute[p.loan_id] === r.route_id; }), function (p) { return p.amount; });
     const dis = db.dis.filter(function (x) { return x.week_date === week && loanRoute[x.loan_id] === r.route_id; });
     const adapu = sum_(dis, function (x) { return x.adapu; });
@@ -89,7 +103,7 @@ function snapshot_(db, week, user) {
     user: user, week_date: week,
     weeks: db.weeks.map(function (w) { return { week_date: w.week_date, status: w.status }; }),
     next_week: lastWeek ? addDays_(lastWeek, 7) : '',
-    routes: db.routes, loans: loans, cashbook: week ? cashBook_(db, week) : null,
+    routes: routesFor_(db, week), loans: loans, cashbook: week ? cashBook_(db, week) : null,
     settings: db.settings
   };
 }
@@ -255,6 +269,20 @@ function applyOp_(db, op, user, at) {
     const ex = db.routecash.filter(function (x) { return x.week_date === op.week_date && x.route_id === op.route_id; })[0];
     if (ex) Object.assign(ex, row); else db.routecash.push(row);
     fx.push({ t: 'routeCashSet', row: row });
+
+  } else if (type === 'routeOrder') {
+    if (user.role !== 'admin') throw new Error('Only admin can change the route order');
+    rowWeek();
+    const ids = (Array.isArray(op.order) ? op.order : String(op.order || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean);
+    const all = db.routes.map(function (r) { return r.route_id; });
+    const seen = {};
+    ids.forEach(function (x) { seen[x] = (seen[x] || 0) + 1; });
+    if (ids.length !== all.length || all.some(function (x) { return seen[x] !== 1; })) throw new Error('The order must list every route once');
+    const row = { week_date: op.week_date, route_ids: ids.join(','), entered_by: user.user_id, entered_at: at };
+    db.routeorder = db.routeorder || [];
+    const ex = db.routeorder.filter(function (x) { return x.week_date === op.week_date; })[0];
+    if (ex) Object.assign(ex, row); else db.routeorder.push(row);
+    fx.push({ t: 'routeOrderSet', row: row });
 
   } else if (type === 'weekStart') {
     const week = op.week_date;

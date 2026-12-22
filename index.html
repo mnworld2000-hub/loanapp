@@ -445,6 +445,7 @@ function opLabel(o){
     case 'reverse':return['Undo payment',''];
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];
+    case 'routeOrder':return['Route order',(o.order||[]).map(id=>((S.db&&S.db.routes.find(r=>r.route_id===id)||{}).name||id)).join(' > ')];
     case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
     case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
     case 'weekClose':return['Close week '+fmtDate(o.week_date),''];
@@ -469,9 +470,36 @@ function moreView(){
   return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
   <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
   ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
+  ${orderCard()}
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
+function orderCard(){
+  const sn=S.snap,cb=sn.cashbook,wk=sn.weeks.find(w=>w.week_date===sn.week_date);
+  if(!cb)return'';
+  const open=wk&&wk.status==='open',admin=S.user.role==='admin';
+  const cur=sn.routes.map(r=>r.route_id);
+  if(!S.ordDraft||S.ordDraft.week!==sn.week_date)S.ordDraft={week:sn.week_date,ids:cur.slice()};
+  const ids=S.ordDraft.ids,net={};
+  cb.lines.forEach(l=>{net[l.route_id]=l.closing-l.opening});
+  const nm={};sn.routes.forEach(r=>nm[r.route_id]=r.name);
+  let bal=cb.first_route_opening||0;
+  const changed=ids.join()!==cur.join();
+  const rows=ids.map((id,i)=>{const o=bal;bal=o+(net[id]||0);
+    const arr=open&&admin?`<button class="sm" data-up="${i}" ${i?'':'disabled'}>&uarr;</button> <button class="sm" data-dn="${i}" ${i<ids.length-1?'':'disabled'}>&darr;</button>`:'';
+    return`<div class="row" style="padding:6px 0;border-top:1px solid var(--line,#eee)"><div><b>${i+1}. ${esc(nm[id]||id)}</b><p class="sub" style="margin:0">Opens ${inr(o)} · net ${net[id]>=0?'+':'-'}${inr(Math.abs(net[id]||0))} · closes <span ${bal<0?'style="color:var(--bad)"':''}>${inr(bal)}</span></p></div><div>${arr}</div></div>`}).join('');
+  const neg=changed&&bal!==cb.total_closing?'':'';
+  const note=!open?'This week is closed, so its order cannot change.':!admin?'Only admin can change the order.':'Change applies from this open week. Closed weeks keep the order they had.';
+  return`<div class="card"><b>Route order</b><p class="sub">${note}</p>${rows}
+  <p class="sub" style="margin-top:8px">Last route closes at ${inr(bal)}${changed&&bal!==cb.total_closing?' (current order: '+inr(cb.total_closing)+')':''}</p>
+  ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}</div>`;
+}
 function bindMore(){
+  document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
+    const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
+    [ids[i],ids[j]]=[ids[j],ids[i]];render()});
+  const ors=$('#ordr');if(ors)ors.onclick=()=>{S.ordDraft=null;render()};
+  const osv=$('#ords');if(osv)osv.onclick=async()=>{const ids=S.ordDraft.ids.slice();
+    if(await tryOp({type:'routeOrder',order:ids},'Route order saved')){S.ordDraft=null;render()}};
   $('#wk').onchange=e=>{S.weekSel=e.target.value;rebuild();S.tab='cash';render()};
   const b=$('#nws');if(b)b.onclick=async()=>{S.weekSel=null;
     if(await tryOp({type:'weekStart',week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0},'Week started')){S.tab='collect';render()}};
