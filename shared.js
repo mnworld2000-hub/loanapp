@@ -33,28 +33,31 @@ function cashBook_(db, week, memo) {
     const adapu = sum_(dis, function (x) { return x.adapu; });
     const waived = sum_(dis, function (x) { return x.waived; });
     const exp = sum_(db.exp.filter(function (x) { return x.week_date === week && x.route_id === r.route_id; }), function (x) { return x.amount; });
+    const upi = sum_(db.payments.filter(function (p) { return p.week_date === week && p.mode === 'upi' && loanRoute[p.loan_id] === r.route_id; }), function (p) { return p.amount; });
+    const rc = (db.routecash || []).filter(function (x) { return x.week_date === week && x.route_id === r.route_id; })[0];
     const charge = round2_(sum_(dis, function (x) { return chargeOf_(x, pct); }));
     const closing = round2_(open + coll + charge - adapu - waived - exp);
-    const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing };
+    const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, upi: upi, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing, cash_in_hand: rc ? rc.cash_in_hand : null };
     open = closing;
     return line;
   });
   const tot = {
-    collection: sum_(lines, function (x) { return x.collection; }), charge: sum_(lines, function (x) { return x.charge; }),
+    collection: sum_(lines, function (x) { return x.collection; }), upi: sum_(lines, function (x) { return x.upi; }), charge: sum_(lines, function (x) { return x.charge; }),
     adapu: sum_(lines, function (x) { return x.adapu; }), waived: sum_(lines, function (x) { return x.waived; }),
     expense: sum_(lines, function (x) { return x.expense; })
   };
   const headOpening = totalOpening - wk.first_route_opening;
   const headClosing = round2_(headOpening + wk.head_collection + wk.head_adapu * pct - wk.head_adapu - wk.head_patru - wk.head_expense);
   const totalClosing = round2_(totalOpening - wk.head_expense + tot.collection + tot.charge - tot.adapu - tot.waived - tot.expense);
+  const cashClosing = round2_(totalClosing - tot.upi);
   const counted = wk.counted_cash === null ? 0 : wk.counted_cash;
   const expected = round2_(counted + headClosing);
   const cb = {
     week_date: week, status: wk.status, total_opening: totalOpening, first_route_opening: wk.first_route_opening,
     lines: lines, totals: tot,
     head: { opening: headOpening, collection: wk.head_collection, adapu: wk.head_adapu, patru: wk.head_patru, expense: wk.head_expense, closing: headClosing },
-    total_closing: totalClosing, counted_cash: wk.counted_cash, expected_cash: expected,
-    diff: wk.counted_cash === null ? null : round2_(expected - totalClosing),
+    total_closing: totalClosing, upi_total: tot.upi, cash_closing: cashClosing, counted_cash: wk.counted_cash, expected_cash: expected,
+    diff: wk.counted_cash === null ? null : round2_(expected - cashClosing),
     note: wk.note, closed_by: wk.closed_by, closed_at: wk.closed_at
   };
   memo[week] = cb;
@@ -241,6 +244,17 @@ function applyOp_(db, op, user, at) {
     else if (user.role !== 'admin') throw new Error('Only admin can reopen a loan');
     l.status = st;
     fx.push({ t: 'loanStatus', loan_id: l.loan_id, status: st });
+
+  } else if (type === 'routeCash') {
+    rowWeek();
+    if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
+    const n = Number(op.amount);
+    if (op.amount === '' || op.amount === null || op.amount === undefined || !(n >= 0) || n > 100000000) throw new Error('Bad cash in hand');
+    db.routecash = db.routecash || [];
+    const row = { week_date: op.week_date, route_id: op.route_id, cash_in_hand: n, entered_by: user.user_id, entered_at: at };
+    const ex = db.routecash.filter(function (x) { return x.week_date === op.week_date && x.route_id === op.route_id; })[0];
+    if (ex) Object.assign(ex, row); else db.routecash.push(row);
+    fx.push({ t: 'routeCashSet', row: row });
 
   } else if (type === 'weekStart') {
     const week = op.week_date;
