@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#185FA5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Loan Collection</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mut:#6b7280;--bd:#e3e6ea;--pri:#185FA5;--ok:#1a7f3c;--okbg:#e6f4ea;--bad:#b3261e;--badbg:#fdecea;--warn:#8a5a00;--warnbg:#fff4d6}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1e222a;--tx:#eceff4;--mut:#9aa3b2;--bd:#2c313b;--pri:#6aa9f0;--ok:#6fd08c;--okbg:#17301f;--bad:#ff8f87;--badbg:#3a1d1b;--warn:#f0c46a;--warnbg:#3a2f12}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:70px}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--bd);padding:10px 14px}
+h1{font-size:17px;margin:0}
+.sub{color:var(--mut);font-size:12px;margin:2px 0 0}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.chip{font-size:12px;padding:3px 9px;border-radius:8px;background:var(--bg);color:var(--mut);border:1px solid var(--bd);white-space:nowrap}
+.chip.ok{background:var(--okbg);color:var(--ok);border-color:transparent}
+.chip.bad{background:var(--badbg);color:var(--bad);border-color:transparent}
+.chip.warn{background:var(--warnbg);color:var(--warn);border-color:transparent}
+main{padding:10px 12px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+.card.od{border-color:var(--bad);background:var(--badbg)}
+.nm{font-weight:600;margin:0}
+button,input,select{font:inherit;color:var(--tx)}
+button{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px 12px;cursor:pointer}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+button.sm{padding:5px 9px;font-size:13px}
+input,select{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;width:100%}
+input.amt{text-align:right}
+.seg{display:flex;gap:6px}.seg button{flex:1}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);z-index:6}
+.tabs button{flex:1;border:0;border-radius:0;padding:14px 4px;background:none;color:var(--mut)}
+.tabs button.on{color:var(--pri);font-weight:600;background:none}
+.kv{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
+.kv.t{border-top:1px solid var(--bd);margin-top:6px;padding-top:8px;font-weight:600}
+.line{font-size:12px;color:var(--mut);margin-top:4px}
+.login{max-width:340px;margin:12vh auto;padding:0 16px}
+.err{color:var(--bad);font-size:13px;min-height:18px;margin:6px 0}
+.toast{position:fixed;left:12px;right:12px;bottom:76px;background:#222;color:#fff;border-radius:10px;padding:10px 14px;z-index:20;font-size:14px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:15;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:640px;border-radius:16px 16px 0 0;padding:16px;max-height:90vh;overflow:auto}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+.empty{color:var(--mut);text-align:center;padding:30px 10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="config.js"></script>
+<script>
+/* ============ tiny helpers ============ */
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>(n<0?'-':'')+Math.abs(Math.round(n*100)/100).toLocaleString('en-IN');
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2)).replace(/[^\w-]/g,'');
+const nowStr=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())};
+const fmtDate=s=>{if(!s)return'';const [y,m,d]=s.split('-');return d+'.'+m+'.'+y};
+
+/* ============ IndexedDB: queue + cached snapshot ============ */
+let _db;
+function idb(){return _db||(_db=new Promise((res,rej)=>{const r=indexedDB.open('loanapp',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('queue',{keyPath:'entry_id'});r.result.createObjectStore('kv')};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))}
+async function tx(store,mode,fn){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction(store,mode);const o=fn(t.objectStore(store));t.oncomplete=()=>res(o&&o.result);t.onerror=()=>rej(t.error)})}
+const qAll=()=>tx('queue','readonly',s=>s.getAll());
+const qPut=o=>tx('queue','readwrite',s=>s.put(o));
+const qDel=id=>tx('queue','readwrite',s=>s.delete(id));
+const kvGet=k=>tx('kv','readonly',s=>s.get(k));
+const kvSet=(k,v)=>tx('kv','readwrite',s=>s.put(v,k));
+
+/* ============ state ============ */
+const S={user:null,token:null,snap:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,online:navigator.onLine,toast:'',draft:{}};
+
+async function api(action,body){
+  if(!window.APP_CONFIG.API_URL)throw new Error('API address is not set in config.js');
+  const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token},body||{}))});
+  const j=await r.json();
+  if(j.error==='auth'){await logout(true);throw new Error('Signed out. Sign in again.')}
+  if(!j.ok)throw new Error(j.error||'Request failed');
+  return j;
+}
+
+/* ============ sync ============ */
+async function refreshQueue(){S.queue=await qAll()}
+async function syncNow(manual){
+  if(S.busy||!S.token)return;
+  await refreshQueue();
+  S.busy=true;render();
+  try{
+    const ops=S.queue.filter(o=>!o.failed);
+    const j=await api('sync',{ops,week_date:S.snap&&S.snap.week_date});
+    const byId={};(j.results||[]).forEach(r=>byId[r.entry_id]=r);
+    for(const o of ops){const r=byId[o.entry_id];
+      if(r&&r.ok)await qDel(o.entry_id);
+      else if(r){o.failed=r.error||'Rejected';await qPut(o)}}
+    S.snap=j.snapshot;await kvSet('snap',S.snap);
+    const bad=(await qAll()).filter(o=>o.failed).length;
+    toast(bad?bad+' entries were rejected. Check the Queue.':(ops.length?'Synced '+ops.length+' entries':'Up to date'));
+  }catch(e){ if(manual)toast(e.message||'Could not reach the server') }
+  S.busy=false;await refreshQueue();render();
+}
+async function loadSnap(week){
+  const j=await api('snapshot',{week_date:week});S.snap=j.snapshot;await kvSet('snap',S.snap);
+}
+function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast='';render()},3000)}
+
+/* ============ auth ============ */
+async function login(user_id,pin){
+  const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',user_id,pin})});
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'Sign in failed');
+  S.user=j.user;S.token=j.token;S.snap=j.snapshot;
+  await kvSet('auth',{user:S.user,token:S.token});await kvSet('snap',S.snap);
+}
+async function logout(silent){S.user=null;S.token=null;await kvSet('auth',null);if(!silent)render();else render()}
+
+/* ============ queue entry ============ */
+async function addOp(op){
+  op.entry_id=uid();op.client_time=nowStr();op.week_date=S.snap.week_date;op.by=S.user.user_id;
+  await qPut(op);await refreshQueue();render();
+  if(navigator.onLine)syncNow(false);
+}
+function pendingPaid(loan_id){return S.queue.filter(o=>o.type==='payment'&&o.loan_id===loan_id&&!o.failed).reduce((t,o)=>t+o.amount,0)}
+function pendingEntries(loan_id){return S.queue.filter(o=>o.type==='payment'&&o.loan_id===loan_id)}
+
+/* ============ views ============ */
+function render(){
+  const a=$('#app');
+  if(!S.user){a.innerHTML=loginView();bindLogin();return}
+  const sn=S.snap;
+  const wk=sn.weeks.find(w=>w.week_date===sn.week_date);
+  const closed=wk&&wk.status==='closed';
+  const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
+  a.innerHTML=`
+  <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?'More':'Collection')}</h1>
+  <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+   ${S.online?'':'<span class="chip warn">Offline</span>'}
+   ${closed?'<span class="chip ok">Closed</span>':'<span class="chip warn">Open</span>'}
+   ${pend?`<span class="chip warn">${pend} waiting</span>`:''}${fail?`<span class="chip bad">${fail} rejected</span>`:''}
+  </div></div></header>
+  <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):S.tab==='queue'?queueView():moreView()}</main>
+  <nav class="tabs">
+   <button data-t="collect" class="${S.tab==='collect'?'on':''}">Collect</button>
+   <button data-t="cash" class="${S.tab==='cash'?'on':''}">Cash book</button>
+   <button data-t="queue" class="${S.tab==='queue'?'on':''}">Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
+   <button data-t="more" class="${S.tab==='more'?'on':''}">More</button>
+  </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
+  a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render()});
+  if(S.tab==='collect')bindCollect(closed);
+  if(S.tab==='cash')bindCash(closed);
+  if(S.tab==='queue')bindQueue();
+  if(S.tab==='more')bindMore();
+}
+
+function loginView(){return`<div class="login"><h1 style="font-size:22px">Loan Collection</h1><p class="sub">Sign in to continue</p>
+<label>User</label><input id="u" autocomplete="username" value="staff" autocapitalize="off">
+<label>PIN</label><input id="p" type="password" inputmode="numeric" autocomplete="current-password">
+<div class="err" id="e"></div><button class="pri" id="go" style="width:100%">Sign in</button>
+${window.APP_CONFIG.API_URL?'':'<p class="err">API address is not set in config.js</p>'}</div>`}
+function bindLogin(){
+  const go=async()=>{const e=$('#e');e.textContent='';$('#go').disabled=true;
+    try{await login($('#u').value.trim(),$('#p').value.trim());S.route=null;await refreshQueue();render();syncNow(false)}
+    catch(x){e.textContent=navigator.onLine?x.message:'You need signal for the first sign in';$('#go').disabled=false}};
+  $('#go').onclick=go;$('#p').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+
+/* ---- collect ---- */
+function collectView(closed){
+  const sn=S.snap;if(!sn.routes.length)return'<div class="empty">No routes yet.</div>';
+  if(!S.route)S.route=sn.routes[0].route_id;
+  const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+  <button id="newloan" class="sm">New loan</button></div>
+  <input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="margin-top:8px">
+  <div class="seg" style="margin-top:8px">${[['all','All'],['od','Overdue'],['np','Not paid']].map(f=>`<button data-f="${f[0]}" class="${S.filter===f[0]?'on':''}">${f[1]}</button>`).join('')}</div></div>`;
+  let list=sn.loans.filter(l=>l.route_id===S.route);
+  const total=list.length;
+  const q=S.q.toLowerCase();
+  if(q)list=list.filter(l=>(l.customer+' '+l.agent).toLowerCase().includes(q));
+  if(S.filter==='od')list=list.filter(l=>l.overdue);
+  if(S.filter==='np')list=list.filter(l=>!(l.paid_week+pendingPaid(l.loan_id)));
+  const cards=list.map(l=>{
+    const pend=pendingEntries(l.loan_id);const pp=pendingPaid(l.loan_id);
+    const paid=l.paid_week+pp;const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
+    const saved=l.entries.map(e=>`<span class="chip ok">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
+    const pq=pend.map(o=>`<span class="chip warn">${inr(o.amount)} ${o.mode==='upi'?'UPI':'cash'} ${o.failed?'rejected':'waiting'}</span>`).join(' ');
+    return`<div class="card ${l.overdue?'od':''}"><div class="row"><div><p class="nm">${esc(l.customer)}</p>
+    <p class="sub">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
+    <span class="chip">Bal ${inr(l.balance-pp)}</span></div>
+    ${saved||pq?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${pq}</div>`:''}
+    ${closed?'':`<div class="row" style="margin-top:8px;align-items:stretch"><input class="amt" style="width:96px" inputmode="numeric" placeholder="${inr(l.weekly_amt)}" data-a="${l.loan_id}" value="${esc(d.amt)}">
+    <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
+    <button class="pri" data-s="${l.loan_id}">Save</button></div>`}</div>`}).join('');
+  const sum=list.reduce((t,l)=>t+l.paid_week+pendingPaid(l.loan_id),0);
+  return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
+}
+function bindCollect(closed){
+  $('#rt').onchange=e=>{S.route=e.target.value;render()};
+  $('#q').oninput=e=>{S.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)};
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
+  $('#newloan').onclick=()=>newLoanModal();
+  document.querySelectorAll('[data-a]').forEach(i=>i.oninput=()=>{(S.draft[i.dataset.a]=S.draft[i.dataset.a]||{mode:'cash'}).amt=i.value});
+  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const[id,m]=b.dataset.m.split(':');(S.draft[id]=S.draft[id]||{amt:''}).mode=m;render()});
+  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.s,l=S.snap.loans.find(x=>x.loan_id===id),d=S.draft[id]||{amt:'',mode:'cash'};
+    const amt=Number(String(d.amt||l.weekly_amt).replace(/[^\d.]/g,''));
+    if(!(amt>0)){toast('Enter an amount');return}
+    delete S.draft[id];await addOp({type:'payment',loan_id:id,amount:amt,mode:d.mode||'cash'});toast('Saved '+inr(amt));
+  });
+  document.querySelectorAll('[data-rev]').forEach(a=>a.onclick=async e=>{e.preventDefault();
+    if(!confirm('Undo this payment?'))return;
+    try{const j=await api('reversePayment',{entry_id:a.dataset.rev,new_entry_id:uid(),week_date:S.snap.week_date});S.snap=j.snapshot;render()}catch(x){toast(x.message)}});
+}
+function newLoanModal(){
+  const sn=S.snap,s=sn.settings;
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan</h1>
+  <label>Customer name</label><input id="n_c"><label>Agent</label><input id="n_a">
+  <label>Loan amount (Adapu)</label><input id="n_p" inputmode="numeric">
+  <label>Weekly amount</label><input id="n_w" inputmode="numeric" placeholder="auto">
+  <label>Writing charge waived (max 5%)</label><input id="n_v" inputmode="numeric" placeholder="0">
+  <p class="sub" id="n_h"></p><div class="err" id="n_e"></div>
+  <div class="row"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
+  document.body.appendChild(m);
+  const upd=()=>{const p=Number($('#n_p').value)||0,pay=p*(1+s.loan_interest);$('#n_h').textContent=p?`Payable ${inr(pay)} · weekly about ${inr(pay/s.loan_weeks)} · charge ${inr(p*s.charge_pct)}`:''};
+  $('#n_p').oninput=upd;$('#n_x').onclick=()=>m.remove();
+  $('#n_s').onclick=async()=>{
+    const c=$('#n_c').value.trim(),p=Number($('#n_p').value);
+    if(!c){$('#n_e').textContent='Enter the customer name';return}
+    if(!(p>0)){$('#n_e').textContent='Enter the loan amount';return}
+    await addOp({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),principal:p,weekly_amt:Number($('#n_w').value)||0,waived:Number($('#n_v').value)||0});
+    m.remove();toast(navigator.onLine?'Loan saved':'Loan saved. It will upload when you have signal');
+  };
+}
+
+/* ---- cash book ---- */
+function cashView(closed){
+  const cb=S.snap.cashbook;
+  if(!cb)return`<div class="empty">No week started yet.</div>`;
+  const h=cb.head;
+  const pendPay=S.queue.filter(o=>o.type==='payment'&&!o.failed).length;
+  const lines=cb.lines.map(l=>`<div class="card"><div class="row"><p class="nm">${esc(l.name)}</p><b>${inr(l.closing)}</b></div>
+  <p class="line">Opening ${inr(l.opening)} · Collection ${inr(l.collection)} · Charge +${inr(l.charge)} · Loans -${inr(l.adapu)} · Waived -${inr(l.waived)} · Expense -${inr(l.expense)}</p></div>`).join('');
+  const t=cb.totals;
+  const dv=cb.diff;
+  return`${pendPay||S.queue.some(o=>!o.failed)?`<div class="card" style="background:var(--warnbg);color:var(--warn)">${S.queue.filter(o=>!o.failed).length} entries are still waiting to sync. Sync before you close the week.</div>`:''}
+  <div class="card"><div class="row"><b>Head office row</b><span class="sub">before the routes</span></div>
+  <div class="kv"><span>Opening cash with first route</span>${closed?`<span>${inr(cb.first_route_opening)}</span>`:`<input class="amt" id="h_fr" style="width:120px" inputmode="numeric" value="${cb.first_route_opening}">`}</div>
+  <div class="kv"><span>Head collection</span>${closed?`<span>${inr(h.collection)}</span>`:`<input class="amt" id="h_c" style="width:120px" inputmode="numeric" value="${h.collection}">`}</div>
+  <div class="kv"><span>Head loans given</span>${closed?`<span>${inr(h.adapu)}</span>`:`<input class="amt" id="h_a" style="width:120px" inputmode="numeric" value="${h.adapu}">`}</div>
+  <div class="kv"><span>Head waived</span>${closed?`<span>${inr(h.patru)}</span>`:`<input class="amt" id="h_p" style="width:120px" inputmode="numeric" value="${h.patru}">`}</div>
+  <div class="kv"><span>Head expense</span>${closed?`<span>${inr(h.expense)}</span>`:`<input class="amt" id="h_e" style="width:120px" inputmode="numeric" value="${h.expense}">`}</div>
+  <div class="kv t"><span>Head closing</span><span>${inr(h.closing)}</span></div></div>
+  ${lines}
+  <div class="card"><div class="kv"><span>Total opening</span><span>${inr(cb.total_opening)}</span></div>
+  <div class="kv"><span>Collection</span><span>${inr(t.collection)}</span></div>
+  <div class="kv"><span>Writing charge</span><span>+${inr(t.charge)}</span></div>
+  <div class="kv"><span>Loans given</span><span>-${inr(t.adapu)}</span></div>
+  <div class="kv"><span>Waived</span><span>-${inr(t.waived)}</span></div>
+  <div class="kv"><span>Expense (routes)</span><span>-${inr(t.expense)}</span></div>
+  <div class="kv t"><span>Computed closing</span><span>${inr(cb.total_closing)}</span></div>
+  <div class="kv"><span>Cash counted</span>${closed?`<span>${inr(cb.counted_cash||0)}</span>`:`<input class="amt" id="h_cc" style="width:120px" inputmode="numeric" value="${cb.counted_cash==null?'':cb.counted_cash}">`}</div>
+  <div class="kv"><span>Difference</span><b id="dv" style="color:var(--${dv===0?'ok':'bad'})">${dv==null?'enter counted cash':(dv===0?'0 · tallied':inr(dv)+' · not tallied')}</b></div>
+  ${closed?`<p class="sub">Closed by ${esc(cb.closed_by)} ${esc(cb.closed_at)}${cb.note?' · '+esc(cb.note):''}</p>`:`<label>Note (needed if not tallied)</label><input id="h_n" value="${esc(cb.note||'')}"><div class="row" style="margin-top:12px"><button id="h_sv" style="flex:1">Save figures</button><button class="pri" id="h_cl" style="flex:1">Close week</button></div>`}
+  ${closed&&S.user.role==='admin'?'<div style="margin-top:12px"><button id="h_ro">Reopen week</button></div>':''}</div>
+  <div class="card"><b>Add expense</b>${closed?'':`<div class="row" style="margin-top:8px"><select id="x_r" style="flex:1">${S.snap.routes.map(r=>`<option value="${r.route_id}">${esc(r.name)}</option>`).join('')}</select><input id="x_a" class="amt" style="width:100px" inputmode="numeric" placeholder="Amount"></div><input id="x_n" placeholder="Note" style="margin-top:8px"><button id="x_s" class="pri" style="margin-top:8px;width:100%">Save expense</button>`}</div>`;
+}
+function figs(){const g=i=>$('#'+i)?Number($('#'+i).value)||0:undefined;
+  return{first_route_opening:g('h_fr'),head_collection:g('h_c'),head_adapu:g('h_a'),head_patru:g('h_p'),head_expense:g('h_e'),counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
+function bindCash(closed){
+  if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;try{const j=await api('weekReopen',{week_date:S.snap.week_date});S.snap=j.snapshot;render()}catch(x){toast(x.message)}};return}
+  const act=async(a,extra)=>{
+    if(!navigator.onLine){toast('You need signal for this');return}
+    if(a==='weekClose'&&S.queue.some(o=>!o.failed)){toast('Sync the waiting entries first');await syncNow(true);if(S.queue.some(o=>!o.failed))return}
+    try{const j=await api(a,Object.assign(figs(),extra||{}));S.snap=j.snapshot;await kvSet('snap',S.snap);toast(a==='weekClose'?'Week closed':'Saved');render()}catch(x){toast(x.message)}};
+  $('#h_sv').onclick=()=>act('weekSave');
+  $('#h_cl').onclick=()=>{if(confirm('Close this week? Entries will be locked.'))act('weekClose',{note:$('#h_n').value})};
+  $('#x_s').onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
+    await addOp({type:'expense',route_id:$('#x_r').value,amount:a,note:$('#x_n').value});toast('Expense saved')};
+}
+
+/* ---- queue ---- */
+function queueView(){
+  if(!S.queue.length)return`<div class="empty">Nothing waiting. Everything is synced.</div><div style="text-align:center"><button id="sy">Sync now</button></div>`;
+  const nm=id=>{const l=S.snap.loans.find(x=>x.loan_id===id);return l?l.customer:id};
+  return`<div style="margin-bottom:10px"><button class="pri" id="sy">${S.busy?'Syncing…':'Sync now'}</button></div>`+S.queue.map(o=>`<div class="card"><div class="row"><div><p class="nm">${esc(o.type==='payment'?nm(o.loan_id):o.type==='loan'?o.customer:'Expense')}</p>
+  <p class="sub">${esc(o.type)} · ${inr(o.amount||o.principal)} ${o.mode||''} · ${esc(o.client_time)}</p>${o.failed?`<p class="sub" style="color:var(--bad)">${esc(o.failed)}</p>`:''}</div>
+  <button class="sm" data-d="${o.entry_id}">Remove</button></div></div>`).join('');
+}
+function bindQueue(){const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this waiting entry?'))return;await qDel(b.dataset.d);await refreshQueue();render()})}
+
+/* ---- more ---- */
+function moreView(){
+  const sn=S.snap,last=sn.weeks[sn.weeks.length-1];
+  const canNew=!last||last.status==='closed';
+  return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
+  <div class="card"><b>Start next week</b><p class="sub">${canNew?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
+  ${canNew?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
+  <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
+}
+function bindMore(){
+  $('#wk').onchange=async e=>{try{await loadSnap(e.target.value);S.tab='cash';render()}catch(x){toast(x.message)}};
+  const b=$('#nws');if(b)b.onclick=async()=>{try{const j=await api('weekStart',{week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0});S.snap=j.snapshot;await kvSet('snap',S.snap);S.tab='collect';toast('Week started');render()}catch(x){toast(x.message)}};
+  $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. Sign out anyway?'))return;logout()};
+}
+
+/* ============ boot ============ */
+window.addEventListener('online',()=>{S.online=true;render();syncNow(false)});
+window.addEventListener('offline',()=>{S.online=false;render()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)syncNow(false)});
+(async()=>{
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const a=await kvGet('auth'),sn=await kvGet('snap');
+  if(a&&a.token&&sn){S.user=a.user;S.token=a.token;S.snap=sn}
+  await refreshQueue();render();
+  if(S.user&&navigator.onLine)syncNow(false);
+})();
+</script>
+</body>
+</html>
