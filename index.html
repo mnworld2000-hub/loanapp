@@ -89,7 +89,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js"></script>
+<script src="shared.js?v=10"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -369,6 +369,7 @@ function cashView(closed){
   if(!cb)return`<div class="empty">No week started yet. Start one under More.</div>`;
   if(S.cbRoute==null||(S.cbRoute!=='all'&&!cb.lines.some(l=>l.route_id===S.cbRoute)))S.cbRoute='all';
   if(!S.cbMode)S.cbMode='total';
+  if(cb.lines.length&&!cb.lines[0].cash){S.cbMode='total';return`<div class="empty">The app files are mixed versions. Upload <b>shared.js</b> and <b>sw.js</b> to GitHub along with index.html, then reopen the app twice with signal. If the Apps Script was not updated, paste the new Code.gs and deploy a New version.</div>`}
   const pend=S.queue.filter(o=>!o.failed).length;
   const sw=`<div class="seg" id="cbm" style="margin:10px 12px 0">${[['cash','Cash'],['upi','UPI'],['total','Total']].map(m=>`<button data-cbm="${m[0]}" class="${S.cbMode===m[0]?'on':''}">${m[1]}</button>`).join('')}</div>`;
   const tabs=`<div class="cbt"><button data-cbr="all" class="${S.cbRoute==='all'?'on':''}">All routes</button>${cb.lines.map(l=>`<button data-cbr="${l.route_id}" class="${S.cbRoute===l.route_id?'on':''}">${esc(l.name)}</button>`).join('')}</div>`;
