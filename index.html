@@ -312,6 +312,8 @@ function loanFields(p,idp){
   <div><label>Writing charge</label><input id="${idp}c" inputmode="numeric"></div>
   <div><label>Weekly amount</label><input id="${idp}w" inputmode="numeric" placeholder="auto"></div>
   <div><label>Waive off</label><input id="${idp}v" inputmode="numeric" placeholder="0"></div></div>
+  <label>Loan given by</label><div class="seg" id="${idp}ma"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div>
+  <label>Writing charge received by</label><div class="seg" id="${idp}mc"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div>
   <div class="card" style="margin:12px 0 0;padding:10px;background:var(--bg)">
   <div class="kv"><span>Payable (loan + interest)</span><span id="${idp}s1"></span></div>
   <div class="kv"><span>Weekly amount</span><span id="${idp}s2"></span></div>
@@ -336,7 +338,9 @@ function bindLoanFields(idp,st){
   $('#'+idp+'c').oninput=()=>{touched.c=true;calc()};
   $('#'+idp+'w').oninput=calc;$('#'+idp+'v').oninput=calc;
   auto();calc();
-  return()=>({principal:g('p'),interest:g('i'),charge:g('c'),weekly_amt:g('w'),waived:Math.min(g('v'),g('c'))});
+  const mode=id=>{const b=document.querySelector('#'+idp+id+' button.on');return b&&b.dataset.v==='upi'?'upi':'cash'};
+  ['ma','mc'].forEach(id=>document.querySelectorAll('#'+idp+id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#'+idp+id+' button').forEach(x=>x.classList.toggle('on',x===b))}));
+  return()=>({principal:g('p'),interest:g('i'),charge:g('c'),weekly_amt:g('w'),waived:Math.min(g('v'),g('c')),adapu_mode:mode('ma'),charge_mode:mode('mc')});
 }
 function newLoanModal(){
   const sn=S.snap,st=sn.settings;
@@ -364,50 +368,49 @@ function cashView(closed){
   const cb=S.snap.cashbook;
   if(!cb)return`<div class="empty">No week started yet. Start one under More.</div>`;
   if(S.cbRoute==null||(S.cbRoute!=='all'&&!cb.lines.some(l=>l.route_id===S.cbRoute)))S.cbRoute='all';
+  if(!S.cbMode)S.cbMode='total';
   const pend=S.queue.filter(o=>!o.failed).length;
+  const sw=`<div class="seg" id="cbm" style="margin:10px 12px 0">${[['cash','Cash'],['upi','UPI'],['total','Total']].map(m=>`<button data-cbm="${m[0]}" class="${S.cbMode===m[0]?'on':''}">${m[1]}</button>`).join('')}</div>`;
   const tabs=`<div class="cbt"><button data-cbr="all" class="${S.cbRoute==='all'?'on':''}">All routes</button>${cb.lines.map(l=>`<button data-cbr="${l.route_id}" class="${S.cbRoute===l.route_id?'on':''}">${esc(l.name)}</button>`).join('')}</div>`;
   const warn=pend?`<div class="card" style="margin:10px 12px 0;background:var(--warnbg);color:var(--warn)">Includes ${pend} entries that are not synced yet.</div>`:'';
-  return tabs+warn+(S.cbRoute==='all'?cbAll(cb,closed):cbRoute(cb,closed));
+  return sw+tabs+warn+(S.cbRoute==='all'?cbAll(cb,closed):cbRoute(cb,closed));
 }
 const g3=(a,c,d,cls,ind)=>`<div class="g3 ${cls||''}"><span ${ind?'style="padding-left:12px;color:var(--mut)"':''}>${a}</span><span class="cr">${c==null?'':inr(c)}</span><span class="dr">${d==null?'':inr(d)}</span></div>`;
-function cbAll(cb,closed){
-  const h=cb.head,t=cb.totals,dv=cb.diff;
-  const cols=[{n:'All routes',o:cb.total_opening,c:t.collection,u:t.upi,ch:t.charge,a:t.adapu,w:t.waived,e:t.expense+h.expense,cl:cb.total_closing,all:1}].concat(cb.lines.map(l=>({n:l.name,o:l.opening,c:l.collection,u:l.upi,ch:l.charge,a:l.adapu,w:l.waived,e:l.expense,cl:l.closing,id:l.route_id})));
-  const cell=(v,c)=>`<td class="${c||''}">${v?inr(v):'–'}</td>`;
-  const line=(label,k,cls,rc)=>`<tr class="${rc||''}"><td>${label}</td>${cols.map(x=>`<td class="${x.all?'all ':''}${cls||''}">${x[k]?inr(x[k]):'–'}</td>`).join('')}</tr>`;
-  const band=t=>`<tr class="band"><td colspan="${cols.length+1}">${t}</td></tr>`;
-  const inp=(id,v)=>closed?`<span>${inr(v)}</span>`:`<input class="amt" id="${id}" style="width:120px" inputmode="numeric" value="${v}">`;
-  const table=`<table class="m"><tr><th>Week</th>${cols.map(x=>`<th class="${x.all?'all':''}" ${x.id?`data-cbr="${x.id}" style="cursor:pointer"`:''}>${esc(x.n)}</th>`).join('')}</tr>
-    ${band('Credit (in)')}${line('Opening','o','')}${line('Collection','c','cr')}${line('of which UPI','u','','sm')}${line('Writing charge','ch','cr')}
-    ${band('Debit (out)')}${line('Loans given','a','dr')}${line('Waived','w','dr')}${line('Expense','e','dr')}
-    <tr class="cl"><td>Closing</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.cl)}</td>`).join('')}</tr>
-    <tr class="sm"><td>Cash closing</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.cl-x.u)}</td>`).join('')}</tr></table>`;
-  const credit=cb.total_opening+t.collection+t.charge,debit=t.adapu+t.waived+t.expense+h.expense;
-  const exp=t.expense+h.expense;
-  return`<div class="lg"><div class="sec"><span>All routes · cash book</span><span>${fmtDate(cb.week_date)}</span></div>
+/* one route's figures for the chosen view */
+function rview(l,mode){
+  if(mode==='cash')return l.cash;
+  if(mode==='upi')return l.upi_view;
+  return{opening:l.opening,collection:l.collection,charge:l.charge,adapu:l.adapu,waived:l.waived,expense:l.expense,closing:l.closing};
+}
+function ledger(v,title,date,closeLabel){
+  const cin=v.opening+v.collection+v.charge,out=v.adapu+v.waived+v.expense;
+  return`<div class="sec"><span>${title}</span><span>${date}</span></div>
   <div class="g3 h"><span>Category</span><span>Credit</span><span>Debit</span></div>
-  ${g3('Starting balance',cb.total_opening,null)}${g3('Total collection',t.collection,null)}${t.upi?g3('of which UPI <span class="chip">bank</span>',t.upi,null,'',1):''}${g3('Loan disbursed',null,t.adapu)}${g3('Writing charges',t.charge,null)}${t.waived?g3('Waived',null,t.waived):''}${g3('Total expenses',null,exp)}
-  ${g3('Total',credit,debit,'tot')}
-  <div class="clo"><span>Closing balance</span><span>${inr(cb.total_closing)}</span></div>
-  ${t.upi?g3('less UPI received in bank',null,t.upi,'',1)+g3('Cash closing',null,cb.cash_closing,'close'):''}</div>
-  <div class="lg"><div class="sec">By route · swipe sideways</div><div class="wrapx">${table}</div></div>
-  <div class="lg"><details data-rt="head" ${S.openRoutes&&S.openRoutes.head?'open':''} style="border:0"><summary style="padding:12px 14px"><b>Head office row</b> <span class="sub">tap to edit</span></summary><div class="pad" style="padding-top:0">
-  <div class="kv"><span>Opening cash with first route</span>${inp('h_fr',cb.first_route_opening)}</div>
-  <div class="kv"><span>Head collection</span>${inp('h_c',h.collection)}</div>
-  <div class="kv"><span>Head loans given</span>${inp('h_a',h.adapu)}</div>
-  <div class="kv"><span>Head waived</span>${inp('h_p',h.patru)}</div>
-  <div class="kv"><span>Head expense</span>${inp('h_e',h.expense)}</div>
-  <div class="kv t"><span>Head closing</span><span>${inr(h.closing)}</span></div></div></details></div>
-  <div class="lg"><div class="sec">Tally check · cash only</div><div class="pad">
+  ${g3('Starting balance',v.opening,null)}${g3('Total collection',v.collection,null)}${g3('Loan disbursed',null,v.adapu)}${g3('Writing charges',v.charge,null)}${v.waived?g3('Waived',null,v.waived):''}${g3('Total expenses',null,v.expense)}
+  ${g3('Total',cin,out,'tot')}
+  <div class="clo"><span>${closeLabel}</span><span>${inr(v.closing)}</span></div>`;
+}
+const MODE_CLOSE={cash:'Cash closing',upi:'UPI closing',total:'Closing balance'};
+function cbAll(cb,closed){
+  const m=S.cbMode,t=cb.totals;
+  const all=m==='cash'?cb.all.cash:m==='upi'?cb.all.upi_view:{opening:cb.total_opening,collection:t.collection,charge:t.charge,adapu:t.adapu,waived:t.waived,expense:t.expense,closing:cb.total_closing};
+  const cols=[{n:'All routes',v:all,all:1}].concat(cb.lines.map(l=>({n:l.name,v:rview(l,m),id:l.route_id})));
+  const line=(label,k,cls)=>`<tr><td>${label}</td>${cols.map(x=>`<td class="${x.all?'all ':''}${cls||''}">${x.v[k]?inr(x.v[k]):'–'}</td>`).join('')}</tr>`;
+  const band=s=>`<tr class="band"><td colspan="${cols.length+1}">${s}</td></tr>`;
+  const table=`<table class="m"><tr><th>Week</th>${cols.map(x=>`<th class="${x.all?'all':''}" ${x.id?`data-cbr="${x.id}" style="cursor:pointer"`:''}>${esc(x.n)}</th>`).join('')}</tr>
+    ${band('Credit (in)')}${line('Opening','opening')}${line('Collection','collection','cr')}${line('Writing charge','charge','cr')}
+    ${band('Debit (out)')}${line('Loans given','adapu','dr')}${line('Waived','waived','dr')}${line('Expense','expense','dr')}
+    <tr class="cl"><td>${MODE_CLOSE[m]}</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.v.closing)}</td>`).join('')}</tr></table>`;
+  const dv=cb.diff;
+  const tally=m==='upi'?`<div class="lg"><div class="sec">UPI check</div><div class="pad"><p class="sub" style="margin:0">UPI is checked against the bank statement, not the cash bag. Week UPI closing: ${inr(cb.all.upi_view.closing)}.</p></div></div>`:
+  `<div class="lg"><div class="sec">Tally check · cash only</div><div class="pad">
   <div class="kv"><span>Cash closing</span><span>${inr(cb.cash_closing)}</span></div>
   <div class="kv"><span>Cash counted</span>${closed?`<span>${inr(cb.counted_cash||0)}</span>`:`<input class="amt" id="h_cc" style="width:120px" inputmode="numeric" value="${cb.counted_cash==null?'':cb.counted_cash}">`}</div>
-  <div class="kv"><span>Head office cash</span><span>${inr(h.closing)}</span></div>
-  <div class="kv"><span>Cash accounted for</span><span>${cb.counted_cash==null?'':inr(cb.expected_cash)}</span></div>
   <div class="kv t"><span>Difference</span><b style="color:var(--${dv===0?'ok':'bad'})">${dv==null?'enter counted cash':(dv===0?'0 · tallied':inr(dv)+' · not tallied')}</b></div>
-  ${t.upi?`<p class="sub">UPI of ${inr(t.upi)} is checked against the bank, not the cash bag.</p>`:''}
   ${closed?`<p class="sub">Closed by ${esc(cb.closed_by)} ${esc(cb.closed_at)}${cb.note?' · '+esc(cb.note):''}</p>`:`<label>Note (needed if not tallied)</label><input id="h_n" value="${esc(cb.note||'')}"><div class="row" style="margin-top:12px"><button id="h_sv" style="flex:1">Save figures</button><button class="pri" id="h_cl" style="flex:1">Close week</button></div>`}
-  ${closed&&S.user.role==='admin'?'<div style="margin-top:12px"><button id="h_ro">Reopen week</button></div>':''}</div></div>
-  ${closed?'':`<div class="card"><b>Add expense</b><div class="row" style="margin-top:8px"><select id="x_r" style="flex:1">${S.snap.routes.map(r=>`<option value="${r.route_id}">${esc(r.name)}</option>`).join('')}</select><input id="x_a" class="amt" style="width:100px" inputmode="numeric" placeholder="Amount"></div><input id="x_n" placeholder="Note" style="margin-top:8px"><button id="x_s" class="pri" style="margin-top:8px;width:100%">Save expense</button></div>`}`;
+  ${closed&&S.user.role==='admin'?'<div style="margin-top:12px"><button id="h_ro">Reopen week</button></div>':''}</div></div>`;
+  return`<div class="lg">${ledger(all,'All routes · cash book',fmtDate(cb.week_date),MODE_CLOSE[m])}</div>
+  <div class="lg"><div class="sec">By route · swipe sideways</div><div class="wrapx">${table}</div></div>${tally}`;
 }
 function noteHtml(closing,raw){
   const clean=String(raw==null?'':raw).replace(/[^0-9.]/g,'');
@@ -418,40 +421,38 @@ function noteHtml(closing,raw){
   return['dn',`<div class="top"><span class="ti">&darr; Amount Decreased!</span><span class="df">Difference: -&#8377;${inr(-d)}</span></div><p>Closing balance is &#8377;${inr(-d)} less than the cash amount.</p>`];
 }
 function cbRoute(cb,closed){
-  const l=cb.lines.find(x=>x.route_id===S.cbRoute);
-  const cin=l.opening+l.collection+l.charge,out=l.adapu+l.waived+l.expense;
+  const l=cb.lines.find(x=>x.route_id===S.cbRoute),m=S.cbMode,v=rview(l,m);
+  const showCash=m!=='upi';
   const val=S.cashDraft&&S.cashDraft[S.cbRoute]!==undefined?S.cashDraft[S.cbRoute]:(l.cash_in_hand==null?'':l.cash_in_hand);
-  const [cls,html]=noteHtml(l.closing,val);
-  return`<div class="lg"><div class="sec"><span>${esc(l.name)} · cash book</span><span>${fmtDate(cb.week_date)}</span></div>
-  <div class="pad" style="border-bottom:1px solid var(--bd)"><div class="row"><b style="font-size:14px">Cash in hand <span class="dr">*</span></b>${closed?`<span>${val===''?'':inr(val)}</span>`:`<input class="amt" id="rc_in" style="width:140px" inputmode="numeric" placeholder="Enter amount" value="${esc(val)}">`}</div></div>
-  <div class="g3 h"><span>Category</span><span>Credit</span><span>Debit</span></div>
-  ${g3('Starting balance',l.opening,null)}${g3('Total collection',l.collection,null)}${g3('Loan disbursed',null,l.adapu)}${g3('Writing charges',l.charge,null)}${l.waived?g3('Waived',null,l.waived):''}${g3('Total expenses',null,l.expense)}
-  ${g3('Total',cin,out,'tot')}
-  <div class="clo"><span>Closing balance</span><span>${inr(l.closing)}</span></div>
-  <div class="nt ${cls}" id="rc_note">${html}</div></div>
-  ${closed?'':`<div class="card"><button id="rc_save" class="pri" style="width:100%">Save cash in hand</button><div class="row" style="margin-top:8px"><input id="x_a" class="amt" style="width:110px" inputmode="numeric" placeholder="Expense"><input id="x_n" placeholder="Note" style="flex:1"></div><button id="x_s" style="margin-top:8px;width:100%">Add expense for ${esc(l.name)}</button></div>`}`;
+  const [cls,html]=noteHtml(l.cash.closing,val);
+  const xm=S.xmode||'cash';
+  return`<div class="lg">${ledger(v,esc(l.name)+' · cash book',fmtDate(cb.week_date),MODE_CLOSE[m]).replace('<div class="g3 h">',showCash?`<div class="pad" style="border-bottom:1px solid var(--bd)"><div class="row"><b style="font-size:14px">Cash in hand <span class="dr">*</span></b>${closed?`<span>${val===''?'':inr(val)}</span>`:`<input class="amt" id="rc_in" style="width:140px" inputmode="numeric" placeholder="Enter amount" value="${esc(val)}">`}</div></div><div class="g3 h">`:'<div class="g3 h">')}
+  ${showCash?`<div class="nt ${cls}" id="rc_note">${html}</div>`:''}</div>
+  ${closed?'':`<div class="card">${showCash?'<button id="rc_save" class="pri" style="width:100%">Save cash in hand</button>':''}<b style="display:block;margin-top:${showCash?10:0}px">Add expense</b><div class="row" style="margin-top:8px"><input id="x_a" class="amt" style="width:110px" inputmode="numeric" placeholder="Amount"><input id="x_n" placeholder="Note" style="flex:1"></div>
+  <label>Paid by</label><div class="seg" id="x_m"><button data-v="cash" class="${xm==='cash'?'on':''}">Cash</button><button data-v="upi" class="${xm==='upi'?'on':''}">UPI</button></div>
+  <button id="x_s" style="margin-top:8px;width:100%">Save expense</button></div>`}`;
 }
-function figs(){const g=i=>$('#'+i)?Number($('#'+i).value)||0:undefined;
-  return{first_route_opening:g('h_fr'),head_collection:g('h_c'),head_adapu:g('h_a'),head_patru:g('h_p'),head_expense:g('h_e'),counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
+function figs(){
+  return{counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
 function bindCash(closed){
+  document.querySelectorAll('[data-cbm]').forEach(b=>b.onclick=()=>{S.cbMode=b.dataset.cbm;render()});
   document.querySelectorAll('[data-cbr]').forEach(b=>b.onclick=()=>{S.cbRoute=b.dataset.cbr;render()});
   const ob=document.querySelector('.cbt button.on');if(ob&&ob.scrollIntoView)try{ob.scrollIntoView({inline:'center',block:'nearest'})}catch(e){}
-  document.querySelectorAll('details[data-rt]').forEach(d=>d.addEventListener('toggle',()=>{S.openRoutes=S.openRoutes||{};S.openRoutes[d.dataset.rt]=d.open}));
   if(S.cbRoute!=='all'){
     const l=S.snap.cashbook.lines.find(x=>x.route_id===S.cbRoute);
     const inp=$('#rc_in');
-    if(inp)inp.oninput=()=>{S.cashDraft=S.cashDraft||{};S.cashDraft[S.cbRoute]=inp.value;const[c,h]=noteHtml(l.closing,inp.value);const n=$('#rc_note');n.className='nt '+c;n.innerHTML=h};
+    if(inp)inp.oninput=()=>{S.cashDraft=S.cashDraft||{};S.cashDraft[S.cbRoute]=inp.value;const[c,h]=noteHtml(l.cash.closing,inp.value);const n=$('#rc_note');n.className='nt '+c;n.innerHTML=h};
     const sv=$('#rc_save');if(sv)sv.onclick=async()=>{const v=$('#rc_in').value.replace(/[^0-9.]/g,'');if(v===''){toast('Enter the cash in hand');return}
       if(await tryOp({type:'routeCash',route_id:S.cbRoute,amount:Number(v)},'Cash in hand saved')){if(S.cashDraft)delete S.cashDraft[S.cbRoute];render()}};
+    document.querySelectorAll('#x_m button').forEach(b=>b.onclick=()=>{S.xmode=b.dataset.v;document.querySelectorAll('#x_m button').forEach(x=>x.classList.toggle('on',x===b))});
     const xs=$('#x_s');if(xs)xs.onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
-      await tryOp({type:'expense',route_id:S.cbRoute,amount:a,note:$('#x_n').value},'Expense saved')};
+      await tryOp({type:'expense',route_id:S.cbRoute,amount:a,note:$('#x_n').value,mode:S.xmode==='upi'?'upi':'cash'},'Expense saved')};
     return}
   if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;await tryOp({type:'weekReopen',week_date:S.snap.week_date},'Week reopened')};return}
+  if(!$('#h_sv'))return;
   $('#h_sv').onclick=()=>tryOp(Object.assign(figs(),{type:'weekSave'}),'Saved');
   $('#h_cl').onclick=async()=>{if(!confirm('Close this week? Entries will be locked.'))return;
     await tryOp(Object.assign(figs(),{type:'weekClose',note:$('#h_n').value}),'Week closed')};
-  $('#x_s').onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
-    await tryOp({type:'expense',route_id:$('#x_r').value,amount:a,note:$('#x_n').value},'Expense saved')};
 }
 
 /* ---- queue ---- */
@@ -460,7 +461,7 @@ function opLabel(o){
   switch(o.type){
     case 'payment':return['Payment · '+nm(o.loan_id),inr(o.amount)+' '+(o.mode==='upi'?'UPI':'cash')];
     case 'loan':return['New loan · '+o.customer,inr(o.principal)+(o.close_loan_id?' · closes old loan':'')];
-    case 'expense':return['Expense',inr(o.amount)+(o.note?' · '+o.note:'')];
+    case 'expense':return['Expense'+(o.mode==='upi'?' · UPI':''),inr(o.amount)+(o.note?' · '+o.note:'')];
     case 'reverse':return['Undo payment',''];
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];

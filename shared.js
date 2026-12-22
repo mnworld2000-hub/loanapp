@@ -33,26 +33,34 @@ function cashBook_(db, week, memo) {
   const loanRoute = {};
   db.loans.forEach(function (l) { loanRoute[l.loan_id] = l.route_id; });
 
-  let totalOpening;
-  if (wk.total_opening_override !== null) totalOpening = wk.total_opening_override;
-  else {
-    const prev = db.weeks.filter(function (w) { return w.week_date < week; }).pop();
-    const pc = prev ? cashBook_(db, prev.week_date, memo) : null;
-    totalOpening = pc ? pc.expected_cash : 0;
-  }
-  let open = wk.first_route_opening;
+  const isU = function (m) { return m === 'upi'; };
+  let open = wk.first_route_opening;   // total chain (cash + UPI)
+  let openC = wk.first_route_opening;  // cash chain
   const lines = routesFor_(db, week).map(function (r) {
-    const coll = sum_(db.payments.filter(function (p) { return p.week_date === week && loanRoute[p.loan_id] === r.route_id; }), function (p) { return p.amount; });
+    const pay = db.payments.filter(function (p) { return p.week_date === week && loanRoute[p.loan_id] === r.route_id; });
+    const collU = sum_(pay.filter(function (p) { return p.mode === 'upi'; }), function (p) { return p.amount; });
+    const coll = sum_(pay, function (p) { return p.amount; });
     const dis = db.dis.filter(function (x) { return x.week_date === week && loanRoute[x.loan_id] === r.route_id; });
     const adapu = sum_(dis, function (x) { return x.adapu; });
+    const adapuU = sum_(dis.filter(function (x) { return isU(x.adapu_mode); }), function (x) { return x.adapu; });
     const waived = sum_(dis, function (x) { return x.waived; });
-    const exp = sum_(db.exp.filter(function (x) { return x.week_date === week && x.route_id === r.route_id; }), function (x) { return x.amount; });
-    const upi = sum_(db.payments.filter(function (p) { return p.week_date === week && p.mode === 'upi' && loanRoute[p.loan_id] === r.route_id; }), function (p) { return p.amount; });
-    const rc = (db.routecash || []).filter(function (x) { return x.week_date === week && x.route_id === r.route_id; })[0];
+    const waivedU = sum_(dis.filter(function (x) { return isU(x.charge_mode); }), function (x) { return x.waived; });
     const charge = round2_(sum_(dis, function (x) { return chargeOf_(x, pct); }));
+    const chargeU = round2_(sum_(dis.filter(function (x) { return isU(x.charge_mode); }), function (x) { return chargeOf_(x, pct); }));
+    const ex = db.exp.filter(function (x) { return x.week_date === week && x.route_id === r.route_id; });
+    const exp = sum_(ex, function (x) { return x.amount; });
+    const expU = sum_(ex.filter(function (x) { return isU(x.mode); }), function (x) { return x.amount; });
+    const rc = (db.routecash || []).filter(function (x) { return x.week_date === week && x.route_id === r.route_id; })[0];
     const closing = round2_(open + coll + charge - adapu - waived - exp);
-    const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, upi: upi, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing, cash_in_hand: rc ? rc.cash_in_hand : null };
+    const view = function (o, unused, c_, ch, a_, w_, e_) {
+      return { opening: o, collection: c_, charge: ch, adapu: a_, waived: w_, expense: e_, closing: round2_(o + c_ + ch - a_ - w_ - e_) };
+    };
+    const cash = view(openC, 0, coll - collU, round2_(charge - chargeU), adapu - adapuU, waived - waivedU, exp - expU);
+    const upiV = view(0, 0, collU, chargeU, adapuU, waivedU, expU);
+    const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, upi: collU, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing,
+                   cash: cash, upi_view: upiV, cash_in_hand: rc ? rc.cash_in_hand : null };
     open = closing;
+    openC = cash.closing;
     return line;
   });
   const tot = {
@@ -60,18 +68,22 @@ function cashBook_(db, week, memo) {
     adapu: sum_(lines, function (x) { return x.adapu; }), waived: sum_(lines, function (x) { return x.waived; }),
     expense: sum_(lines, function (x) { return x.expense; })
   };
-  const headOpening = totalOpening - wk.first_route_opening;
-  const headClosing = round2_(headOpening + wk.head_collection + wk.head_adapu * pct - wk.head_adapu - wk.head_patru - wk.head_expense);
-  const totalClosing = round2_(totalOpening - wk.head_expense + tot.collection + tot.charge - tot.adapu - tot.waived - tot.expense);
-  const cashClosing = round2_(totalClosing - tot.upi);
-  const counted = wk.counted_cash === null ? 0 : wk.counted_cash;
-  const expected = round2_(counted + headClosing);
+  const sumView = function (key, k) { return round2_(sum_(lines, function (x) { return x[key][k]; })); };
+  const allView = function (key, opening, closing) {
+    return { opening: opening, collection: sumView(key, 'collection'), charge: sumView(key, 'charge'), adapu: sumView(key, 'adapu'), waived: sumView(key, 'waived'), expense: sumView(key, 'expense'), closing: closing };
+  };
+  const first = wk.first_route_opening;
+  const lastOf = function (key) { return lines.length ? lines[lines.length - 1][key].closing : first; };
+  const totalClosing = lines.length ? lines[lines.length - 1].closing : first;
+  const cashClosing = lastOf('cash');
+  const counted = wk.counted_cash === null ? null : wk.counted_cash;
   const cb = {
-    week_date: week, status: wk.status, total_opening: totalOpening, first_route_opening: wk.first_route_opening,
+    week_date: week, status: wk.status, total_opening: first, first_route_opening: first,
     lines: lines, totals: tot,
-    head: { opening: headOpening, collection: wk.head_collection, adapu: wk.head_adapu, patru: wk.head_patru, expense: wk.head_expense, closing: headClosing },
-    total_closing: totalClosing, upi_total: tot.upi, cash_closing: cashClosing, counted_cash: wk.counted_cash, expected_cash: expected,
-    diff: wk.counted_cash === null ? null : round2_(expected - cashClosing),
+    all: { cash: allView('cash', first, cashClosing), upi_view: allView('upi_view', 0, sumView('upi_view', 'closing')) },
+    total_closing: totalClosing, upi_total: tot.upi, cash_closing: cashClosing, counted_cash: wk.counted_cash,
+    expected_cash: counted === null ? null : counted,
+    diff: counted === null ? null : round2_(counted - cashClosing),
     note: wk.note, closed_by: wk.closed_by, closed_at: wk.closed_at
   };
   memo[week] = cb;
@@ -203,7 +215,7 @@ function applyOp_(db, op, user, at) {
     rowWeek();
     if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
     const amt = money(op.amount, 'amount');
-    const row = { entry_id: id, route_id: op.route_id, week_date: op.week_date, amount: amt, note: String(op.note || '').slice(0, 200), entered_by: user.user_id, entered_at: at };
+    const row = { entry_id: id, route_id: op.route_id, week_date: op.week_date, amount: amt, note: String(op.note || '').slice(0, 200), entered_by: user.user_id, entered_at: at, mode: op.mode === 'upi' ? 'upi' : 'cash' };
     db.exp.push(row);
     fx.push({ t: 'append', tab: 'Expenses', row: row });
 
@@ -230,7 +242,7 @@ function applyOp_(db, op, user, at) {
     const lid = 'N' + id.replace(/[^\w]/g, '').slice(0, 14);
     if (loanOf(lid)) throw new Error('Duplicate loan');
     const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '' };
-    const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, charge: charge, entered_by: user.user_id, entered_at: at };
+    const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, charge: charge, entered_by: user.user_id, entered_at: at, adapu_mode: op.adapu_mode === 'upi' ? 'upi' : 'cash', charge_mode: op.charge_mode === 'upi' ? 'upi' : 'cash' };
     db.loans.push(loan);
     db.dis.push(dis);
     fx.push({ t: 'append', tab: 'Loans', row: loan }, { t: 'append', tab: 'LoanDisbursements', row: dis });
