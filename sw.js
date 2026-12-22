@@ -1,4 +1,4 @@
-const V = 'loanapp-v8';
+const V = 'loanapp-v9';
 const FILES = ['./', 'index.html', 'config.js', 'shared.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

@@ -196,7 +196,25 @@ async function tryOp(op,okMsg){
 const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 
 /* ============ views ============ */
+/* ---- Back button: step back through screens instead of leaving the app ---- */
+const navKey=()=>JSON.stringify({t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null});
+let navLast=null;
+function navSync(){
+  if(!S.user||!S.snap)return;
+  const k=navKey();
+  if(navLast===null){try{history.replaceState({k:k,b:1},'')}catch(e){}navLast=k;return}
+  if(k!==navLast){try{history.pushState({k:k},'')}catch(e){}navLast=k}
+}
+window.addEventListener('popstate',e=>{
+  const st=e.state;
+  if(!st||!st.k){ // reached the very first entry: stay on the Collect screen
+    S.hist=null;S.tab='collect';navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
+  let o;try{o=JSON.parse(st.k)}catch(x){return}
+  S.tab=o.t||'collect';S.hist=o.h?{loan_id:o.h,scroll:0}:null;if(o.r)S.cbRoute=o.r;
+  navLast=st.k;render();
+});
 function render(){
+  navSync();
   const a=$('#app');
   if(!S.user||!S.token&&!S.data){a.innerHTML=loginView();bindLogin();return}
   if(!S.token){a.innerHTML=loginView(true);bindLogin();return}
@@ -365,11 +383,12 @@ function cbAll(cb,closed){
     <tr class="cl"><td>Closing</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.cl)}</td>`).join('')}</tr>
     <tr class="sm"><td>Cash closing</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.cl-x.u)}</td>`).join('')}</tr></table>`;
   const credit=cb.total_opening+t.collection+t.charge,debit=t.adapu+t.waived+t.expense+h.expense;
-  return`<div class="lg"><div class="sec">Week ledger · all routes</div>
-  <div class="g3 h"><span></span><span>Credit (in)</span><span>Debit (out)</span></div>
-  ${g3('Opening cash',cb.total_opening,null)}${g3('Collection · cash',t.collection-t.upi,null)}${t.upi?g3('Collection · UPI <span class="chip">bank</span>',t.upi,null):''}${g3('Writing charge',t.charge,null)}
-  ${g3('Loans given',null,t.adapu)}${g3('Waived',null,t.waived)}${g3('Route and head expense',null,t.expense+h.expense)}
-  ${g3('Total',credit,debit,'tot')}${g3('Closing (cash + UPI)',null,cb.total_closing,'close')}
+  const exp=t.expense+h.expense;
+  return`<div class="lg"><div class="sec"><span>All routes · cash book</span><span>${fmtDate(cb.week_date)}</span></div>
+  <div class="g3 h"><span>Category</span><span>Credit</span><span>Debit</span></div>
+  ${g3('Starting balance',cb.total_opening,null)}${g3('Total collection',t.collection,null)}${t.upi?g3('of which UPI <span class="chip">bank</span>',t.upi,null,'',1):''}${g3('Loan disbursed',null,t.adapu)}${g3('Writing charges',t.charge,null)}${t.waived?g3('Waived',null,t.waived):''}${g3('Total expenses',null,exp)}
+  ${g3('Total',credit,debit,'tot')}
+  <div class="clo"><span>Closing balance</span><span>${inr(cb.total_closing)}</span></div>
   ${t.upi?g3('less UPI received in bank',null,t.upi,'',1)+g3('Cash closing',null,cb.cash_closing,'close'):''}</div>
   <div class="lg"><div class="sec">By route · swipe sideways</div><div class="wrapx">${table}</div></div>
   <div class="lg"><details data-rt="head" ${S.openRoutes&&S.openRoutes.head?'open':''} style="border:0"><summary style="padding:12px 14px"><b>Head office row</b> <span class="sub">tap to edit</span></summary><div class="pad" style="padding-top:0">
@@ -490,7 +509,7 @@ function orderCard(){
   const neg=changed&&bal!==cb.total_closing?'':'';
   const note=!open?'This week is closed, so its order cannot change.':!admin?'Only admin can change the order.':'Change applies from this open week. Closed weeks keep the order they had.';
   return`<div class="card"><b>Route order</b><p class="sub">${note}</p>${rows}
-  <p class="sub" style="margin-top:8px">Last route closes at ${inr(bal)}${changed&&bal!==cb.total_closing?' (current order: '+inr(cb.total_closing)+')':''}</p>
+  <p class="sub" style="margin-top:8px">Last route closes at ${inr(bal)}${changed&&bal!==cb.lines[cb.lines.length-1].closing?' (current order: '+inr(cb.lines[cb.lines.length-1].closing)+')':''}</p>
   ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}</div>`;
 }
 function bindMore(){
