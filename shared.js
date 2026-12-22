@@ -22,6 +22,15 @@ function routesFor_(db, week) {
   return out;
 }
 
+/** Phone numbers: keep digits, spaces, + and dashes; one primary plus optional others (comma separated in 'phone2'). */
+function cleanPhone_(v) { return String(v == null ? '' : v).replace(/[^0-9+]/g, '').slice(0, 15); }
+function phonesOf_(l) {
+  const out = [];
+  const p = cleanPhone_(l.phone);
+  if (p) out.push(p);
+  String(l.phone2 || '').split(',').forEach(function (x) { x = cleanPhone_(x); if (x && out.indexOf(x) < 0) out.push(x); });
+  return out;
+}
 function chargeOf_(d, pct) { return (d.charge === null || d.charge === undefined) ? d.adapu * pct : d.charge; }
 
 function cashBook_(db, week, memo) {
@@ -107,7 +116,7 @@ function snapshot_(db, week, user) {
   const loans = db.loans.filter(function (l) { return l.status === 'open'; }).map(function (l) {
     const bal = round2_(l.payable - (paidAll[l.loan_id] || 0));
     const el = weeksElapsed_(week || lastWeek, l.start_date);
-    return { loan_id: l.loan_id, route_id: l.route_id, customer: l.customer, agent: l.agent, weekly_amt: l.weekly_amt,
+    return { loan_id: l.loan_id, route_id: l.route_id, customer: l.customer, agent: l.agent, phones: phonesOf_(l), weekly_amt: l.weekly_amt,
              balance: bal, elapsed: el, overdue: el !== null && el > after && el < 99 && bal !== 0,
              paid_week: paidWeek[l.loan_id] || 0, entries: weekEntries[l.loan_id] || [] };
   });
@@ -151,7 +160,7 @@ function loanHistory_(db, loanId) {
   }).reverse();
   const paid = sum_(pays, function (p) { return p.amount; });
   return {
-    loan_id: l.loan_id, customer: l.customer, agent: l.agent, route: route ? route.name : '', route_id: l.route_id,
+    loan_id: l.loan_id, customer: l.customer, agent: l.agent, phones: phonesOf_(l), route: route ? route.name : '', route_id: l.route_id,
     suggest_principal: dis.length ? dis[0].adapu : Math.round(l.payable / (1 + db.settings.loan_interest)),
     start_date: l.start_date, weekly_amt: l.weekly_amt, payable: l.payable,
     paid: round2_(paid), balance: round2_(l.payable - paid), status: l.status,
@@ -241,7 +250,7 @@ function applyOp_(db, op, user, at) {
     if (closeId) closeCheck_(db, closeId, user);
     const lid = 'N' + id.replace(/[^\w]/g, '').slice(0, 14);
     if (loanOf(lid)) throw new Error('Duplicate loan');
-    const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '' };
+    const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '', phone: cleanPhone_(Array.isArray(op.phones) ? op.phones[0] : op.phone), phone2: (Array.isArray(op.phones) ? op.phones.slice(1) : []).map(cleanPhone_).filter(Boolean).join(',') };
     const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, charge: charge, entered_by: user.user_id, entered_at: at, adapu_mode: op.adapu_mode === 'upi' ? 'upi' : 'cash', charge_mode: op.charge_mode === 'upi' ? 'upi' : 'cash' };
     db.loans.push(loan);
     db.dis.push(dis);
@@ -270,6 +279,20 @@ function applyOp_(db, op, user, at) {
     else if (user.role !== 'admin') throw new Error('Only admin can reopen a loan');
     l.status = st;
     fx.push({ t: 'loanStatus', loan_id: l.loan_id, status: st });
+
+  } else if (type === 'loanEdit') {
+    const l = loanOf(op.loan_id);
+    if (!l) throw new Error('Loan not found');
+    const customer = String(op.customer || '').trim();
+    if (!customer) throw new Error('Customer name needed');
+    const weekly = Number(op.weekly_amt);
+    if (!(weekly > 0) || weekly > 10000000) throw new Error('Bad weekly amount');
+    if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
+    const ph = (Array.isArray(op.phones) ? op.phones : []).map(cleanPhone_).filter(Boolean);
+    const vals = { customer: customer.slice(0, 80), agent: String(op.agent || '').trim().slice(0, 60), weekly_amt: round2_(weekly), route_id: op.route_id,
+                   phone: ph[0] || '', phone2: ph.slice(1).join(',') };
+    Object.assign(l, vals);
+    fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
 
   } else if (type === 'routeCash') {
     rowWeek();

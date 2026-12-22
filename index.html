@@ -89,7 +89,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=10"></script>
+<script src="shared.js?v=11"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -279,7 +279,7 @@ function collectView(closed){
     const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ');
     return`<div class="card ${l.overdue?'od':''}"><div class="row"><div data-h="${l.loan_id}" style="cursor:pointer;flex:1"><p class="nm">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>
     <p class="sub">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
-    <span class="chip">Bal ${inr(l.balance)}</span></div>
+    <div style="display:flex;gap:6px;align-items:center"><span class="chip">Bal ${inr(l.balance)}</span>${l.phones&&l.phones[0]?`<a class="sm" href="tel:${esc(telNum(l.phones[0]))}" aria-label="Call ${esc(l.customer)}" style="text-decoration:none;padding:4px 8px;border:1px solid var(--bd);border-radius:8px">&#9742;</a><a class="sm" href="https://wa.me/${esc(waNum(l.phones[0]))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="text-decoration:none;padding:4px 8px;border:1px solid var(--bd);border-radius:8px;color:#1a7f37">WA</a>`:''}</div></div>
     ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
     ${closed?'':`<div class="row" style="margin-top:8px;align-items:stretch"><input class="amt" style="width:96px" inputmode="numeric" placeholder="${inr(l.weekly_amt)}" data-a="${l.loan_id}" value="${esc(d.amt)}">
     <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
@@ -347,17 +347,18 @@ function newLoanModal(){
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan</h1>
   <label>Customer name</label><input id="n_name"><label>Agent</label><input id="n_a">
+  ${phoneFields('n_',[])}
   ${loanFields('','n_')}
   <div class="err" id="n_e"></div>
   <div class="row" style="margin-top:12px"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
   document.body.appendChild(m);
-  const read=bindLoanFields('n_',st);
+  const read=bindLoanFields('n_',st);const readPh=bindPhones('n_');
   $('#n_x').onclick=()=>m.remove();
   $('#n_s').onclick=async()=>{
     const c=$('#n_name').value.trim(),f=read();
     if(!c){$('#n_e').textContent='Enter the customer name';return}
     if(!(f.principal>0)){$('#n_e').textContent='Enter the loan amount';return}
-    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim()},f),'Loan saved'))m.remove();
+    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),phones:readPh()},f),'Loan saved'))m.remove();
     else $('#n_e').textContent=S.toast;
   };
 }
@@ -466,6 +467,7 @@ function opLabel(o){
     case 'reverse':return['Undo payment',''];
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];
+    case 'loanEdit':return['Edit details · '+o.customer,''];
     case 'routeOrder':return['Route order',(o.order||[]).map(id=>((S.db&&S.db.routes.find(r=>r.route_id===id)||{}).name||id)).join(' > ')];
     case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
     case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
@@ -492,6 +494,7 @@ function moreView(){
   <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
   ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
   ${orderCard()}
+  <div class="card"><b>Download Excel</b><p class="sub">Same layout as your workbook: one sheet per route and an Accounts sheet, built from the data on this phone.</p><button class="pri" id="xl" style="width:100%">Download Excel</button></div>
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
 function orderCard(){
@@ -515,6 +518,7 @@ function orderCard(){
   ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}</div>`;
 }
 function bindMore(){
+  $('#xl').onclick=downloadExcel;
   document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
     const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
     [ids[i],ids[j]]=[ids[j],ids[i]];render()});
@@ -532,9 +536,11 @@ function openHistory(id){S.hist={loan_id:id,scroll:window.scrollY};render()}
 function closeHistory(){const y=S.hist&&S.hist.scroll||0;S.hist=null;render();try{window.scrollTo(0,y)}catch(e){}}
 function historyView(closed){
   let h;try{h=loanHistory_(S.db,S.hist.loan_id)}catch(e){S.hist=null;return'<div class="empty">Loan not found.</div>'}
+  const phs=(h.phones||[]).map((p,i)=>`<div class="row" style="padding:4px 0"><span>${esc(p)}${i===0?' <span class="chip">Primary</span>':''}</span><span><a href="tel:${esc(telNum(p))}">Call</a> · <a href="https://wa.me/${esc(waNum(p))}" target="_blank" rel="noopener">WhatsApp</a></span></div>`).join('');
   const top=`<header><div class="row"><button class="sm" id="hb">&larr; Back</button><span class="chip ${h.status==='open'?'ok':''}">${h.status==='open'?'Open':'Closed'}</span></div>
   <h1 style="margin-top:8px">${esc(h.customer)}</h1><p class="sub">${h.agent?'Agent '+esc(h.agent)+' · ':''}route ${esc(h.route)}${h.start_date?' · started '+fmtDate(h.start_date):''}</p>
-  <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="hclone" style="flex:1">Clone as new loan</button>${h.status==='open'?'<button id="hclose" style="flex:1">Close loan</button>':(S.user.role==='admin'?'<button id="hreopen" style="flex:1">Reopen loan</button>':'')}</div></header>`;
+  ${phs?`<div style="margin-top:8px;font-size:14px">${phs}</div>`:''}
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="hclone" style="flex:1">Clone as new loan</button><button id="hedit" style="flex:1">Edit details</button>${h.status==='open'?'<button id="hclose" style="flex:1">Close loan</button>':(S.user.role==='admin'?'<button id="hreopen" style="flex:1">Reopen loan</button>':'')}</div></header>`;
   const waiting=qIds();
   const met=(l,v)=>`<div class="card" style="margin:0;padding:10px"><div class="sub" style="margin:0">${l}</div><div style="font-size:16px;font-weight:600">${v}</div></div>`;
   const given=h.given.length?h.given.map(g=>`<div class="card"><div class="row"><div><p class="nm">${fmtDate(g.week_date)}</p><p class="sub">Writing charge ${inr(g.charge)} · waived ${inr(g.waived)}</p></div><b>${inr(g.adapu)}</b></div></div>`).join(''):'<div class="card"><p class="sub" style="margin:0">Loan given: not recorded</p></div>';
@@ -551,6 +557,7 @@ function bindHistory(closed){
   $('#hb').onclick=closeHistory;
   const id=S.hist.loan_id;
   $('#hclone').onclick=()=>cloneModal();
+  $('#hedit').onclick=()=>editModal();
   const cx=$('#hclose');if(cx)cx.onclick=async()=>{
     const bal=loanBalance_(S.db,id);
     if(bal>0.009&&S.user.role!=='admin'){toast('Only admin can close a loan with a balance of '+inr(bal));return}
@@ -580,12 +587,149 @@ function cloneModal(){
     const f=read();
     if(!(f.principal>0)){$('#c_e').textContent='Enter the loan amount';return}
     const closeOld=canClose&&$('#c_x')&&$('#c_x').checked;
-    const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
+    const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',phones:h.phones||[],close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
     if(!ok){$('#c_e').textContent=S.toast;return}
     if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';return}
     m.remove();closeHistory();
   };
   $('#c_s').onclick=()=>save(false);$('#c_a').onclick=()=>save(true);
+}
+
+
+/* ============ phone numbers ============ */
+const telNum=p=>String(p).replace(/[^0-9+]/g,'');
+const waNum=p=>{const d=String(p).replace(/\D/g,'');return d.length===10?'91'+d:d};
+function phoneFields(idp,phones){
+  phones=phones||[];
+  return`<label>Primary phone</label><input id="${idp}ph0" inputmode="tel" placeholder="optional" value="${esc(phones[0]||'')}">
+  <label>Other numbers (optional)</label><div id="${idp}phx">${phones.slice(1).map(p=>phoneRow(p)).join('')}</div>
+  <button type="button" id="${idp}pha" style="width:100%;margin-top:6px">+ Add another number</button>`;
+}
+const phoneRow=p=>`<div class="row" style="margin-top:6px;gap:6px"><input class="phx" inputmode="tel" value="${esc(p||'')}" style="flex:1"><button type="button" class="sm phd">&times;</button></div>`;
+function bindPhones(idp){
+  const box=$('#'+idp+'phx');
+  const wire=()=>box.querySelectorAll('.phd').forEach(b=>b.onclick=()=>b.parentNode.remove());
+  $('#'+idp+'pha').onclick=()=>{box.insertAdjacentHTML('beforeend',phoneRow(''));wire()};
+  wire();
+  return()=>[$('#'+idp+'ph0').value].concat([...box.querySelectorAll('.phx')].map(i=>i.value)).map(telNum).filter(Boolean);
+}
+function editModal(){
+  const h=loanHistory_(S.db,S.hist.loan_id),sn=S.snap;
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">Edit loan details</h1>
+  <label>Customer name</label><input id="e_name" value="${esc(h.customer)}">
+  <label>Agent</label><input id="e_a" value="${esc(h.agent||'')}">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Weekly amount</label><input id="e_w" inputmode="numeric" value="${h.weekly_amt}"></div>
+  <div><label>Route</label><select id="e_r">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===h.route_id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div></div>
+  ${phoneFields('e_',h.phones)}
+  <p class="sub" style="margin-top:10px">Loan amount, payable and payments are not editable here. Admin can undo a payment from the history.</p>
+  <div class="err" id="e_e"></div>
+  <div class="row" style="margin-top:12px"><button id="e_x" style="flex:1">Cancel</button><button class="pri" id="e_s" style="flex:1">Save changes</button></div></div>`;
+  document.body.appendChild(m);
+  const readPh=bindPhones('e_');
+  $('#e_x').onclick=()=>m.remove();
+  $('#e_s').onclick=async()=>{
+    const name=$('#e_name').value.trim(),w=Number($('#e_w').value.replace(/[^\d.]/g,''));
+    if(!name){$('#e_e').textContent='Enter the customer name';return}
+    if(!(w>0)){$('#e_e').textContent='Enter the weekly amount';return}
+    if(await tryOp({type:'loanEdit',loan_id:h.loan_id,customer:name,agent:$('#e_a').value.trim(),weekly_amt:w,route_id:$('#e_r').value,phones:readPh()},'Details saved'))m.remove();
+    else $('#e_e').textContent=S.toast;
+  };
+}
+
+/* ============ Excel export (same layout as the source workbook) ============ */
+const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function zipStore(files){
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  const u16=n=>[n&255,(n>>8)&255],u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255];
+  files.forEach(f=>{
+    const nm=enc.encode(f.name),d=typeof f.data==='string'?enc.encode(f.data):f.data,crc=crc32(d);
+    const lh=new Uint8Array([0x50,0x4b,3,4,20,0,0,8,0,0,0,0,0x21,0,...u32(crc),...u32(d.length),...u32(d.length),...u16(nm.length),0,0,...nm]);
+    parts.push(lh,d);
+    cen.push(new Uint8Array([0x50,0x4b,1,2,20,0,20,0,0,8,0,0,0,0,0x21,0,...u32(crc),...u32(d.length),...u32(d.length),...u16(nm.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(off),...nm]));
+    off+=lh.length+d.length;
+  });
+  const cd=cen.reduce((t,a)=>t+a.length,0);
+  const end=new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cd),...u32(off),0,0]);
+  const all=[...parts,...cen,end],out=new Uint8Array(all.reduce((t,a)=>t+a.length,0));let p=0;
+  all.forEach(a=>{out.set(a,p);p+=a.length});return out;
+}
+const xe=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+const xlSerial=iso=>Math.round((Date.parse(iso+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000);
+/* cell: number | string | {d:'YYYY-MM-DD'} | {b:'bold text'} | null */
+function buildXlsx(sheets){
+  const cellXml=(v,r,c)=>{
+    if(v===null||v===undefined||v==='')return'';
+    const ref=colL(c)+(r+1);
+    if(typeof v==='number')return`<c r="${ref}"><v>${v}</v></c>`;
+    if(v&&v.d)return`<c r="${ref}" s="1"><v>${xlSerial(v.d)}</v></c>`;
+    if(v&&v.b!==undefined)return`<c r="${ref}" s="2" t="inlineStr"><is><t>${xe(v.b)}</t></is></c>`;
+    return`<c r="${ref}" t="inlineStr"><is><t>${xe(v)}</t></is></c>`;
+  };
+  const sheetXml=rows=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((row,r)=>`<row r="${r+1}">${(row||[]).map((v,c)=>cellXml(v,r,c)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files=[
+   {name:'[Content_Types].xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`},
+   {name:'_rels/.rels',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+   {name:'xl/workbook.xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xe(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`},
+   {name:'xl/_rels/workbook.xml.rels',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+   {name:'xl/styles.xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\.mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`}
+  ].concat(sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(s.rows)})));
+  return zipStore(files);
+}
+const addDays=(iso,n)=>new Date(Date.parse(iso+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+/* Builds the workbook content from the data on this phone, in the layout of the source Excel */
+function exportSheets(db,openWeek){
+  const wkAll=db.weeks.map(w=>w.week_date).sort();
+  let win=wkAll.filter(w=>w<=openWeek).slice(-6);
+  while(win.length<6)win.push(addDays(win[win.length-1],7));
+  const paid={},paidWk={};
+  db.payments.forEach(p=>{paid[p.loan_id]=(paid[p.loan_id]||0)+p.amount;const k=p.loan_id+'|'+p.week_date;paidWk[k]=(paidWk[k]||0)+p.amount});
+  const disWk={};db.dis.forEach(x=>{const k=x.loan_id+'|'+x.week_date;const o=disWk[k]||(disWk[k]={a:0,w:0});o.a+=x.adapu;o.w+=x.waived});
+  const sheets=[];
+  routesFor_(db,openWeek).forEach(r=>{
+    const loans=db.loans.filter(l=>l.route_id===r.route_id&&l.status==='open');
+    const head=['','','','','','','','','','','','BAL','CLR','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Week','','Phone'];
+    const rows=[];rows[0]=head.slice();rows[0][0]=r.name;
+    rows[2]=['TOTAL'];rows[3]=['DATE - '+r.name];
+    win.forEach((w,i)=>{rows[3][5+i]={d:w};rows[3][13+i*2]={d:w}});
+    const tot=new Array(30).fill(0);
+    loans.forEach((l,k)=>{
+      const row=[l.agent||'',l.customer,l.weekly_amt,(l.start_date?weeksElapsed_(win[0],l.start_date):99),l.payable];
+      win.forEach((w,i)=>{const v=paidWk[l.loan_id+'|'+w]||0;row[5+i]=v||null;tot[5+i]+=v;
+        const d=disWk[l.loan_id+'|'+w];row[13+i*2]=d&&d.a?d.a:null;row[14+i*2]=d&&d.w?d.w:null;tot[13+i*2]+=d?d.a:0;tot[14+i*2]+=d?d.w:0});
+      row[11]=round2_(l.payable-(paid[l.loan_id]||0));
+      row[25]=weeksElapsed_(openWeek,l.start_date)==null?'':weeksElapsed_(openWeek,l.start_date);
+      row[27]=phonesOf_(l).join(', ');
+      rows[5+k]=row;
+    });
+    win.forEach((w,i)=>{rows[2][5+i]=tot[5+i];rows[2][13+i*2]=tot[13+i*2];rows[2][14+i*2]=tot[14+i*2]});
+    sheets.push({name:String(r.name).replace(/[\\\/\?\*\[\]:]/g,'-').slice(0,31),rows:rows});
+  });
+  /* Accounts: blocks of 3 weeks side by side, like the source (columns 1, 11, 21; rows 2 and 20) */
+  const acc=[];const put=(r,c,v)=>{(acc[r]=acc[r]||[])[c]=v};
+  win.filter(w=>db.weeks.some(x=>x.week_date===w)).forEach((w,i)=>{
+    const cb=cashBook_(db,w);if(!cb)return;
+    const c0=(i%3)*10,top=i<3?1:19;
+    const t=cb.totals;
+    put(top,c0,{d:w});put(top,c0+1,cb.total_opening);put(top,c0+2,t.collection);put(top,c0+3,t.adapu);put(top,c0+4,t.charge);put(top,c0+5,t.waived);put(top,c0+6,t.expense);put(top,c0+7,cb.total_closing);
+    ['','Mun-Irrupu','Collection','Adapu','M.Varavu','M.V.Patru','Expense','TOTAL'].forEach((h,k)=>{if(h)put(top+1,c0+k,{b:h})});
+    cb.lines.forEach((l,k)=>{const r=top+2+k;put(r,c0,l.name);put(r,c0+1,l.opening);put(r,c0+2,l.collection);put(r,c0+3,l.adapu);put(r,c0+4,l.charge);put(r,c0+5,l.waived);put(r,c0+6,l.expense);put(r,c0+7,l.closing)});
+  });
+  sheets.push({name:'Accounts',rows:acc});
+  return sheets;
+}
+function downloadExcel(){
+  try{
+    const sheets=exportSheets(S.db,S.snap.week_date);
+    const bytes=buildXlsx(sheets);
+    const name='LoanApp_'+S.snap.week_date.slice(8,10)+'.'+S.snap.week_date.slice(5,7)+'.xlsx';
+    const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+    toast('Excel downloaded');
+  }catch(e){toast('Could not build the Excel: '+e.message)}
 }
 
 /* ============ boot ============ */
