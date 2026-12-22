@@ -8,6 +8,8 @@ function weeksElapsed_(week, start) {
   return Math.floor((Date.parse(week) - Date.parse(start)) / 604800000);
 }
 
+function chargeOf_(d, pct) { return (d.charge === null || d.charge === undefined) ? d.adapu * pct : d.charge; }
+
 function cashBook_(db, week, memo) {
   memo = memo || {};
   if (memo[week]) return memo[week];
@@ -31,7 +33,7 @@ function cashBook_(db, week, memo) {
     const adapu = sum_(dis, function (x) { return x.adapu; });
     const waived = sum_(dis, function (x) { return x.waived; });
     const exp = sum_(db.exp.filter(function (x) { return x.week_date === week && x.route_id === r.route_id; }), function (x) { return x.amount; });
-    const charge = round2_(adapu * pct);
+    const charge = round2_(sum_(dis, function (x) { return chargeOf_(x, pct); }));
     const closing = round2_(open + coll + charge - adapu - waived - exp);
     const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing };
     open = closing;
@@ -125,7 +127,7 @@ function loanHistory_(db, loanId) {
     start_date: l.start_date, weekly_amt: l.weekly_amt, payable: l.payable,
     paid: round2_(paid), balance: round2_(l.payable - paid), status: l.status,
     elapsed: weeksElapsed_(lastWeek, l.start_date),
-    given: dis.map(function (x) { return { week_date: x.week_date, adapu: x.adapu, waived: x.waived, charge: round2_(x.adapu * db.settings.charge_pct) }; }),
+    given: dis.map(function (x) { return { week_date: x.week_date, adapu: x.adapu, waived: x.waived, charge: round2_(chargeOf_(x, db.settings.charge_pct)) }; }),
     lines: lines
   };
 }
@@ -195,15 +197,23 @@ function applyOp_(db, op, user, at) {
     const customer = String(op.customer || '').trim();
     if (!customer) throw new Error('Customer name needed');
     const s = db.settings;
-    const payable = round2_(principal * (1 + s.loan_interest));
+    const amountOr = function (v, dflt, what) {
+      if (v === undefined || v === null || v === '') return round2_(dflt);
+      const n = Number(v);
+      if (!(n >= 0) || n > 10000000) throw new Error('Bad ' + what);
+      return round2_(n);
+    };
+    const interest = amountOr(op.interest, principal * s.loan_interest, 'interest');
+    const charge = amountOr(op.charge, principal * s.charge_pct, 'writing charge');
+    const payable = round2_(principal + interest);
     const weekly = Number(op.weekly_amt) > 0 ? Number(op.weekly_amt) : round2_(payable / s.loan_weeks);
-    const waived = Math.min(Math.max(Number(op.waived) || 0, 0), round2_(principal * s.charge_pct));
+    const waived = Math.min(Math.max(Number(op.waived) || 0, 0), charge);
     const closeId = String(op.close_loan_id || '');
     if (closeId) closeCheck_(db, closeId, user);
     const lid = 'N' + id.replace(/[^\w]/g, '').slice(0, 14);
     if (loanOf(lid)) throw new Error('Duplicate loan');
     const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '' };
-    const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, entered_by: user.user_id, entered_at: at };
+    const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, charge: charge, entered_by: user.user_id, entered_at: at };
     db.loans.push(loan);
     db.dis.push(dis);
     fx.push({ t: 'append', tab: 'Loans', row: loan }, { t: 'append', tab: 'LoanDisbursements', row: dis });

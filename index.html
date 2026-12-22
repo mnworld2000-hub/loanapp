@@ -248,24 +248,55 @@ function bindCollect(closed){
     if(!confirm('Undo this payment?'))return;
     await tryOp({type:'reverse',target_entry_id:a.dataset.rev},'Payment undone')});
 }
+function loanFields(p,idp){
+  return`<label>Loan amount (Adapu)</label><input id="${idp}p" inputmode="numeric" value="${p||''}">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+  <div><label>Interest</label><input id="${idp}i" inputmode="numeric"></div>
+  <div><label>Writing charge</label><input id="${idp}c" inputmode="numeric"></div>
+  <div><label>Weekly amount</label><input id="${idp}w" inputmode="numeric" placeholder="auto"></div>
+  <div><label>Waive off</label><input id="${idp}v" inputmode="numeric" placeholder="0"></div></div>
+  <div class="card" style="margin:12px 0 0;padding:10px;background:var(--bg)">
+  <div class="kv"><span>Payable (loan + interest)</span><span id="${idp}s1"></span></div>
+  <div class="kv"><span>Weekly amount</span><span id="${idp}s2"></span></div>
+  <div class="kv"><span>Writing charge</span><span id="${idp}s3"></span></div>
+  <div class="kv"><span>Waived off</span><span id="${idp}s4"></span></div>
+  <div class="kv t"><span>Charge collected</span><span id="${idp}s5"></span></div></div>`;
+}
+function bindLoanFields(idp,st){
+  const g=id=>Number(String($('#'+idp+id).value).replace(/[^\d.]/g,''))||0;
+  const touched={i:false,c:false};
+  const calc=()=>{
+    const p=g('p'),i=g('i'),c=g('c'),w=g('w');let v=g('v');if(v>c)v=c;
+    const pay=p+i;
+    $('#'+idp+'s1').textContent=inr(pay);$('#'+idp+'s2').textContent=inr(w>0?w:pay/st.loan_weeks);
+    $('#'+idp+'s3').textContent=inr(c);$('#'+idp+'s4').textContent='-'+inr(v);$('#'+idp+'s5').textContent=inr(c-v);
+  };
+  const auto=()=>{const p=g('p');
+    if(!touched.i)$('#'+idp+'i').value=p?Math.round(p*st.loan_interest*100)/100:'';
+    if(!touched.c)$('#'+idp+'c').value=p?Math.round(p*st.charge_pct*100)/100:''};
+  $('#'+idp+'p').oninput=()=>{auto();calc()};
+  $('#'+idp+'i').oninput=()=>{touched.i=true;calc()};
+  $('#'+idp+'c').oninput=()=>{touched.c=true;calc()};
+  $('#'+idp+'w').oninput=calc;$('#'+idp+'v').oninput=calc;
+  auto();calc();
+  return()=>({principal:g('p'),interest:g('i'),charge:g('c'),weekly_amt:g('w'),waived:Math.min(g('v'),g('c'))});
+}
 function newLoanModal(){
-  const sn=S.snap,s=sn.settings;
+  const sn=S.snap,st=sn.settings;
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan</h1>
-  <label>Customer name</label><input id="n_c"><label>Agent</label><input id="n_a">
-  <label>Loan amount (Adapu)</label><input id="n_p" inputmode="numeric">
-  <label>Weekly amount</label><input id="n_w" inputmode="numeric" placeholder="auto">
-  <label>Writing charge waived (max 5%)</label><input id="n_v" inputmode="numeric" placeholder="0">
-  <p class="sub" id="n_h"></p><div class="err" id="n_e"></div>
-  <div class="row"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
+  <label>Customer name</label><input id="n_name"><label>Agent</label><input id="n_a">
+  ${loanFields('','n_')}
+  <div class="err" id="n_e"></div>
+  <div class="row" style="margin-top:12px"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
   document.body.appendChild(m);
-  const upd=()=>{const p=Number($('#n_p').value)||0,pay=p*(1+s.loan_interest);$('#n_h').textContent=p?`Payable ${inr(pay)} · weekly about ${inr(pay/s.loan_weeks)} · charge ${inr(p*s.charge_pct)}`:''};
-  $('#n_p').oninput=upd;$('#n_x').onclick=()=>m.remove();
+  const read=bindLoanFields('n_',st);
+  $('#n_x').onclick=()=>m.remove();
   $('#n_s').onclick=async()=>{
-    const c=$('#n_c').value.trim(),p=Number($('#n_p').value);
+    const c=$('#n_name').value.trim(),f=read();
     if(!c){$('#n_e').textContent='Enter the customer name';return}
-    if(!(p>0)){$('#n_e').textContent='Enter the loan amount';return}
-    if(await tryOp({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),principal:p,weekly_amt:Number($('#n_w').value)||0,waived:Number($('#n_v').value)||0},'Loan saved'))m.remove();
+    if(!(f.principal>0)){$('#n_e').textContent='Enter the loan amount';return}
+    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim()},f),'Loan saved'))m.remove();
     else $('#n_e').textContent=S.toast;
   };
 }
@@ -395,22 +426,19 @@ function cloneModal(){
   const canClose=h.status==='open';
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan for ${esc(h.customer)}</h1>
   <p class="sub">Route ${esc(h.route)}${h.agent?' · Agent '+esc(h.agent):''} · the old loan stays open</p>
-  <label>Loan amount (Adapu)</label><input id="c_p" inputmode="numeric" value="${h.suggest_principal||''}">
-  <label>Weekly amount</label><input id="c_w" inputmode="numeric" placeholder="auto">
-  <label>Writing charge waived</label><input id="c_v" inputmode="numeric" placeholder="0">
-  <p class="sub" id="c_h"></p>
+  ${loanFields(h.suggest_principal,'c_')}
   ${canClose?`<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="c_x" style="width:auto"> Also close the old loan (balance ${inr(h.balance)})</label>`:''}
   <div class="err" id="c_e"></div>
-  <div class="row"><button id="c_a" style="flex:1">Save and add another</button><button class="pri" id="c_s" style="flex:1">Save loan</button></div>
+  <div class="row" style="margin-top:12px"><button id="c_a" style="flex:1">Save and add another</button><button class="pri" id="c_s" style="flex:1">Save loan</button></div>
   <div style="margin-top:8px"><button id="c_n" style="width:100%">Cancel</button></div></div>`;
   document.body.appendChild(m);
-  const upd=()=>{const p=Number($('#c_p').value)||0,pay=p*(1+st.loan_interest);$('#c_h').textContent=p?`Payable ${inr(pay)} · weekly about ${inr(pay/st.loan_weeks)} · charge ${inr(p*st.charge_pct)}`:''};
-  upd();$('#c_p').oninput=upd;$('#c_n').onclick=()=>m.remove();
+  const read=bindLoanFields('c_',st);
+  $('#c_n').onclick=()=>m.remove();
   const save=async again=>{
-    const p=Number($('#c_p').value);
-    if(!(p>0)){$('#c_e').textContent='Enter the loan amount';return}
+    const f=read();
+    if(!(f.principal>0)){$('#c_e').textContent='Enter the loan amount';return}
     const closeOld=canClose&&$('#c_x')&&$('#c_x').checked;
-    const ok=await tryOp({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',principal:p,weekly_amt:Number($('#c_w').value)||0,waived:Number($('#c_v').value)||0,close_loan_id:closeOld?h.loan_id:''},'Loan saved');
+    const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
     if(!ok){$('#c_e').textContent=S.toast;return}
     if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';return}
     m.remove();closeHistory();
