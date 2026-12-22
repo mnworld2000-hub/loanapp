@@ -1,0 +1,285 @@
+// GENERATED from backend/Code.gs by tools/sync_shared.py. Do not edit here.
+function sum_(arr, f) { return arr.reduce(function (t, x) { return t + f(x); }, 0); }
+function round2_(x) { return Math.round(x * 100) / 100; }
+function addDays_(s, n) { const t = new Date(Date.parse(s) + n * 864e5); return t.toISOString().slice(0, 10); }
+function isDate_(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)); }
+function weeksElapsed_(week, start) {
+  if (!start) return null;
+  return Math.floor((Date.parse(week) - Date.parse(start)) / 604800000);
+}
+
+function cashBook_(db, week, memo) {
+  memo = memo || {};
+  if (memo[week]) return memo[week];
+  const wk = db.weeks.filter(function (w) { return w.week_date === week; })[0];
+  if (!wk) return null;
+  const pct = db.settings.charge_pct;
+  const loanRoute = {};
+  db.loans.forEach(function (l) { loanRoute[l.loan_id] = l.route_id; });
+
+  let totalOpening;
+  if (wk.total_opening_override !== null) totalOpening = wk.total_opening_override;
+  else {
+    const prev = db.weeks.filter(function (w) { return w.week_date < week; }).pop();
+    const pc = prev ? cashBook_(db, prev.week_date, memo) : null;
+    totalOpening = pc ? pc.expected_cash : 0;
+  }
+  let open = wk.first_route_opening;
+  const lines = db.routes.map(function (r) {
+    const coll = sum_(db.payments.filter(function (p) { return p.week_date === week && loanRoute[p.loan_id] === r.route_id; }), function (p) { return p.amount; });
+    const dis = db.dis.filter(function (x) { return x.week_date === week && loanRoute[x.loan_id] === r.route_id; });
+    const adapu = sum_(dis, function (x) { return x.adapu; });
+    const waived = sum_(dis, function (x) { return x.waived; });
+    const exp = sum_(db.exp.filter(function (x) { return x.week_date === week && x.route_id === r.route_id; }), function (x) { return x.amount; });
+    const charge = round2_(adapu * pct);
+    const closing = round2_(open + coll + charge - adapu - waived - exp);
+    const line = { route_id: r.route_id, name: r.name, opening: open, collection: coll, charge: charge, adapu: adapu, waived: waived, expense: exp, closing: closing };
+    open = closing;
+    return line;
+  });
+  const tot = {
+    collection: sum_(lines, function (x) { return x.collection; }), charge: sum_(lines, function (x) { return x.charge; }),
+    adapu: sum_(lines, function (x) { return x.adapu; }), waived: sum_(lines, function (x) { return x.waived; }),
+    expense: sum_(lines, function (x) { return x.expense; })
+  };
+  const headOpening = totalOpening - wk.first_route_opening;
+  const headClosing = round2_(headOpening + wk.head_collection + wk.head_adapu * pct - wk.head_adapu - wk.head_patru - wk.head_expense);
+  const totalClosing = round2_(totalOpening - wk.head_expense + tot.collection + tot.charge - tot.adapu - tot.waived - tot.expense);
+  const counted = wk.counted_cash === null ? 0 : wk.counted_cash;
+  const expected = round2_(counted + headClosing);
+  const cb = {
+    week_date: week, status: wk.status, total_opening: totalOpening, first_route_opening: wk.first_route_opening,
+    lines: lines, totals: tot,
+    head: { opening: headOpening, collection: wk.head_collection, adapu: wk.head_adapu, patru: wk.head_patru, expense: wk.head_expense, closing: headClosing },
+    total_closing: totalClosing, counted_cash: wk.counted_cash, expected_cash: expected,
+    diff: wk.counted_cash === null ? null : round2_(expected - totalClosing),
+    note: wk.note, closed_by: wk.closed_by, closed_at: wk.closed_at
+  };
+  memo[week] = cb;
+  return cb;
+}
+
+function snapshot_(db, week, user) {
+  const lastWeek = db.weeks.length ? db.weeks[db.weeks.length - 1].week_date : '';
+  const openWeek = db.weeks.filter(function (w) { return w.status !== 'closed'; })[0];
+  week = week || (openWeek ? openWeek.week_date : lastWeek);
+  const paidAll = {}, paidWeek = {}, weekEntries = {}, reversed = {};
+  db.payments.forEach(function (p) { if (p.reverses_entry_id) reversed[p.reverses_entry_id] = 1; });
+  db.payments.forEach(function (p) {
+    paidAll[p.loan_id] = (paidAll[p.loan_id] || 0) + p.amount;
+    if (p.week_date === week) {
+      paidWeek[p.loan_id] = (paidWeek[p.loan_id] || 0) + p.amount;
+      if (p.amount > 0 && !reversed[p.entry_id]) (weekEntries[p.loan_id] = weekEntries[p.loan_id] || []).push({ id: p.entry_id, amount: p.amount, mode: p.mode });
+    }
+  });
+  const after = db.settings.overdue_after_weeks;
+  const loans = db.loans.filter(function (l) { return l.status === 'open'; }).map(function (l) {
+    const bal = round2_(l.payable - (paidAll[l.loan_id] || 0));
+    const el = weeksElapsed_(week || lastWeek, l.start_date);
+    return { loan_id: l.loan_id, route_id: l.route_id, customer: l.customer, agent: l.agent, weekly_amt: l.weekly_amt,
+             balance: bal, elapsed: el, overdue: el !== null && el > after && el < 99 && bal !== 0,
+             paid_week: paidWeek[l.loan_id] || 0, entries: weekEntries[l.loan_id] || [] };
+  });
+  return {
+    user: user, week_date: week,
+    weeks: db.weeks.map(function (w) { return { week_date: w.week_date, status: w.status }; }),
+    next_week: lastWeek ? addDays_(lastWeek, 7) : '',
+    routes: db.routes, loans: loans, cashbook: week ? cashBook_(db, week) : null,
+    settings: db.settings
+  };
+}
+
+function loanHistory_(db, loanId) {
+  const l = db.loans.filter(function (x) { return x.loan_id === loanId; })[0];
+  if (!l) throw new Error('Loan not found');
+  const route = db.routes.filter(function (r) { return r.route_id === l.route_id; })[0];
+  const pays = db.payments.filter(function (p) { return p.loan_id === loanId; });
+  const reversed = {};
+  pays.forEach(function (p) { if (p.reverses_entry_id) reversed[p.reverses_entry_id] = 1; });
+  const dis = db.dis.filter(function (x) { return x.loan_id === loanId; });
+  const lastWeek = db.weeks.length ? db.weeks[db.weeks.length - 1].week_date : '';
+  const weekStatus = {};
+  db.weeks.forEach(function (w) { weekStatus[w.week_date] = w.status; });
+  const known = {};
+  pays.forEach(function (p) { known[p.week_date] = 1; });
+  db.weeks.forEach(function (w) { if (!l.start_date || w.week_date >= l.start_date) known[w.week_date] = 1; });
+  const weekList = Object.keys(known).sort();
+  let bal = l.payable;
+  const lines = weekList.map(function (wk) {
+    const inWeek = pays.filter(function (p) { return p.week_date === wk; });
+    const amt = sum_(inWeek, function (p) { return p.amount; });
+    bal = round2_(bal - amt);
+    return {
+      week_date: wk, amount: amt, balance: bal,
+      entries: inWeek.filter(function (p) { return p.amount > 0 && !reversed[p.entry_id]; }).map(function (p) {
+        return { id: p.entry_id, amount: p.amount, mode: p.mode, by: p.entered_by, at: p.entered_at, imported: String(p.entry_id).indexOf('IMP-') === 0 };
+      }),
+      reversals: inWeek.filter(function (p) { return p.amount < 0; }).length,
+      week_status: weekStatus[wk] || ''
+    };
+  }).reverse();
+  const paid = sum_(pays, function (p) { return p.amount; });
+  return {
+    loan_id: l.loan_id, customer: l.customer, agent: l.agent, route: route ? route.name : '', route_id: l.route_id,
+    suggest_principal: dis.length ? dis[0].adapu : Math.round(l.payable / (1 + db.settings.loan_interest)),
+    start_date: l.start_date, weekly_amt: l.weekly_amt, payable: l.payable,
+    paid: round2_(paid), balance: round2_(l.payable - paid), status: l.status,
+    elapsed: weeksElapsed_(lastWeek, l.start_date),
+    given: dis.map(function (x) { return { week_date: x.week_date, adapu: x.adapu, waived: x.waived, charge: round2_(x.adapu * db.settings.charge_pct) }; }),
+    lines: lines
+  };
+}
+
+function weekRow_(db, week) { return db.weeks.filter(function (w) { return w.week_date === week; })[0]; }
+function needOpenWeek_(db, week) {
+  const w = weekRow_(db, week);
+  if (!w) throw new Error('Week ' + week + ' has not been started');
+  if (w.status === 'closed') throw new Error('Week ' + week + ' is closed');
+  return w;
+}
+function loanBalance_(db, loanId) {
+  const l = db.loans.filter(function (x) { return x.loan_id === loanId; })[0];
+  if (!l) throw new Error('Loan not found');
+  return round2_(l.payable - sum_(db.payments.filter(function (p) { return p.loan_id === loanId; }), function (p) { return p.amount; }));
+}
+function closeCheck_(db, loanId, user) {
+  const bal = loanBalance_(db, loanId);
+  if (bal > 0.009 && user.role !== 'admin') throw new Error('Only admin can close a loan with a balance of ' + bal);
+}
+function weekFigures_(op) {
+  const o = {};
+  ['first_route_opening', 'head_collection', 'head_adapu', 'head_patru', 'head_expense'].forEach(function (k) {
+    if (op[k] !== undefined && op[k] !== null) { const n = Number(op[k]); if (!(n >= 0)) throw new Error('Bad ' + k); o[k] = n; }
+  });
+  if (op.counted_cash !== undefined && op.counted_cash !== null && op.counted_cash !== '') {
+    const n = Number(op.counted_cash); if (!(n >= 0)) throw new Error('Bad counted cash'); o.counted_cash = n;
+  }
+  return o;
+}
+
+/**
+ * Applies one op to an in-memory db and returns the effects to write to the Sheet.
+ * Throws (leaving db unchanged) when the op breaks a rule. The phone and the server both run this.
+ */
+function applyOp_(db, op, user, at) {
+  const id = String(op.entry_id || '');
+  if (!/^[\w-]{8,64}$/.test(id)) throw new Error('Bad entry id');
+  const fx = [];
+  const money = function (v, what) { const n = Number(v); if (!(n > 0) || n > 10000000) throw new Error('Bad ' + what); return n; };
+  const loanOf = function (lid) { return db.loans.filter(function (l) { return l.loan_id === lid; })[0]; };
+  const rowWeek = function () { if (!isDate_(op.week_date)) throw new Error('Bad week date'); return needOpenWeek_(db, op.week_date); };
+  const type = op.type;
+
+  if (type === 'payment') {
+    rowWeek();
+    const l = loanOf(op.loan_id);
+    if (!l) throw new Error('Unknown loan');
+    if (l.status !== 'open') throw new Error('Loan is closed');
+    const amt = money(op.amount, 'amount');
+    const row = { entry_id: id, loan_id: l.loan_id, week_date: op.week_date, amount: amt, mode: op.mode === 'upi' ? 'upi' : 'cash', entered_by: user.user_id, entered_at: at, reverses_entry_id: '' };
+    db.payments.push(row);
+    fx.push({ t: 'append', tab: 'Payments', row: row });
+
+  } else if (type === 'expense') {
+    rowWeek();
+    if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
+    const amt = money(op.amount, 'amount');
+    const row = { entry_id: id, route_id: op.route_id, week_date: op.week_date, amount: amt, note: String(op.note || '').slice(0, 200), entered_by: user.user_id, entered_at: at };
+    db.exp.push(row);
+    fx.push({ t: 'append', tab: 'Expenses', row: row });
+
+  } else if (type === 'loan') {
+    rowWeek();
+    if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
+    const principal = money(op.principal, 'loan amount');
+    const customer = String(op.customer || '').trim();
+    if (!customer) throw new Error('Customer name needed');
+    const s = db.settings;
+    const payable = round2_(principal * (1 + s.loan_interest));
+    const weekly = Number(op.weekly_amt) > 0 ? Number(op.weekly_amt) : round2_(payable / s.loan_weeks);
+    const waived = Math.min(Math.max(Number(op.waived) || 0, 0), round2_(principal * s.charge_pct));
+    const closeId = String(op.close_loan_id || '');
+    if (closeId) closeCheck_(db, closeId, user);
+    const lid = 'N' + id.replace(/[^\w]/g, '').slice(0, 14);
+    if (loanOf(lid)) throw new Error('Duplicate loan');
+    const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '' };
+    const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, entered_by: user.user_id, entered_at: at };
+    db.loans.push(loan);
+    db.dis.push(dis);
+    fx.push({ t: 'append', tab: 'Loans', row: loan }, { t: 'append', tab: 'LoanDisbursements', row: dis });
+    if (closeId) {
+      loanOf(closeId).status = 'closed';
+      fx.push({ t: 'loanStatus', loan_id: closeId, status: 'closed' });
+    }
+
+  } else if (type === 'reverse') {
+    if (user.role !== 'admin') throw new Error('Only admin can undo a payment');
+    const p = db.payments.filter(function (x) { return x.entry_id === op.target_entry_id; })[0];
+    if (!p) throw new Error('Payment not found');
+    if (p.amount <= 0) throw new Error('That entry is already an undo');
+    needOpenWeek_(db, p.week_date);
+    if (db.payments.some(function (x) { return x.reverses_entry_id === p.entry_id; })) throw new Error('Already undone');
+    const row = { entry_id: id, loan_id: p.loan_id, week_date: p.week_date, amount: -p.amount, mode: p.mode, entered_by: user.user_id, entered_at: at, reverses_entry_id: p.entry_id };
+    db.payments.push(row);
+    fx.push({ t: 'append', tab: 'Payments', row: row });
+
+  } else if (type === 'loanStatus') {
+    const l = loanOf(op.loan_id);
+    if (!l) throw new Error('Loan not found');
+    const st = op.status === 'closed' ? 'closed' : 'open';
+    if (st === 'closed') closeCheck_(db, op.loan_id, user);
+    else if (user.role !== 'admin') throw new Error('Only admin can reopen a loan');
+    l.status = st;
+    fx.push({ t: 'loanStatus', loan_id: l.loan_id, status: st });
+
+  } else if (type === 'weekStart') {
+    const week = op.week_date;
+    if (!isDate_(week)) throw new Error('Bad week date');
+    if (weekRow_(db, week)) throw new Error('Week already exists');
+    const last = db.weeks.length ? db.weeks[db.weeks.length - 1] : null;
+    if (last && week <= last.week_date) throw new Error('New week must be after ' + last.week_date);
+    if (last && last.status !== 'closed') throw new Error('Close ' + last.week_date + ' first');
+    const first = Number(op.first_route_opening);
+    if (!(first >= 0)) throw new Error('Enter the opening cash held by the first route');
+    const override = last ? null : Number(op.total_opening || 0);
+    const w = { week_date: week, total_opening_override: override, first_route_opening: first, head_collection: 0, head_adapu: 0, head_patru: 0, head_expense: 0, counted_cash: null, diff: null, status: 'open', closed_by: '', closed_at: '', note: '' };
+    db.weeks.push(w);
+    fx.push({ t: 'append', tab: 'Weeks', row: Object.assign({}, w, { total_opening_override: override === null ? '' : override, counted_cash: '', diff: '' }) });
+
+  } else if (type === 'weekSave') {
+    const w = rowWeek();
+    const figs = weekFigures_(op);
+    Object.assign(w, figs);
+    if (Object.keys(figs).length) fx.push({ t: 'weekSet', week: op.week_date, vals: figs });
+
+  } else if (type === 'weekClose') {
+    const w = rowWeek();
+    const figs = weekFigures_(op);
+    const old = Object.assign({}, w);
+    Object.assign(w, figs);
+    try {
+      const cb = cashBook_(db, op.week_date);
+      if (cb.counted_cash === null) throw new Error('Enter the counted cash first');
+      if (op.expected_diff === undefined || op.expected_diff === null) op.expected_diff = cb.diff;
+      else if (Math.abs(cb.diff - Number(op.expected_diff)) > 0.009) {
+        throw new Error('Totals changed since you counted (difference is now ' + cb.diff + ', you saw ' + op.expected_diff + '). Check the cash book and close again.');
+      }
+      const note = String(op.note || '').slice(0, 300);
+      if (Math.abs(cb.diff) > 0.009 && !note.trim()) throw new Error('Accounts do not tally (' + cb.diff + '). Add a note to close.');
+      const vals = Object.assign({}, figs, { diff: cb.diff, status: 'closed', closed_by: user.user_id, closed_at: at, note: note });
+      Object.assign(w, vals);
+      fx.push({ t: 'weekSet', week: op.week_date, vals: vals });
+    } catch (e) { Object.assign(w, old); throw e; }
+
+  } else if (type === 'weekReopen') {
+    if (user.role !== 'admin') throw new Error('Only admin can reopen a week');
+    if (!isDate_(op.week_date)) throw new Error('Bad week date');
+    const w = weekRow_(db, op.week_date);
+    if (!w) throw new Error('Week not found');
+    if (db.weeks.some(function (x) { return x.week_date > op.week_date; })) throw new Error('Only the latest week can be reopened');
+    w.status = 'open'; w.closed_by = ''; w.closed_at = '';
+    fx.push({ t: 'weekSet', week: op.week_date, vals: { status: 'open', closed_by: '', closed_at: '' } });
+
+  } else throw new Error('Unknown entry type');
+  return fx;
+}

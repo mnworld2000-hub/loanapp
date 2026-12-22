@@ -50,7 +50,9 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
+<script src="shared.js"></script>
 <script>
+
 /* ============ tiny helpers ============ */
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -58,8 +60,11 @@ const inr=n=>(n<0?'-':'')+Math.abs(Math.round(n*100)/100).toLocaleString('en-IN'
 const uid=()=>(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2)).replace(/[^\w-]/g,'');
 const nowStr=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())};
 const fmtDate=s=>{if(!s)return'';const [y,m,d]=s.split('-');return d+'.'+m+'.'+y};
+const clone=o=>JSON.parse(JSON.stringify(o));
+let lastSeq=0;
+const nextSeq=()=>{lastSeq=Math.max(lastSeq+1,Date.now()*1000);return lastSeq};
 
-/* ============ IndexedDB: queue + cached snapshot ============ */
+/* ============ IndexedDB: queue + cached data ============ */
 let _db;
 function idb(){return _db||(_db=new Promise((res,rej)=>{const r=indexedDB.open('loanapp',1);
   r.onupgradeneeded=()=>{r.result.createObjectStore('queue',{keyPath:'entry_id'});r.result.createObjectStore('kv')};
@@ -71,69 +76,97 @@ const qDel=id=>tx('queue','readwrite',s=>s.delete(id));
 const kvGet=k=>tx('kv','readonly',s=>s.get(k));
 const kvSet=(k,v)=>tx('kv','readwrite',s=>s.put(v,k));
 
-/* ============ state ============ */
-const S={hist:null,user:null,token:null,snap:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,online:navigator.onLine,toast:'',draft:{}};
+/* ============ state ============
+   S.data  = last full copy from the server
+   S.queue = actions saved on this phone, not yet confirmed by the server
+   S.db    = S.data with S.queue applied (what every screen shows) */
+const S={localErr:{},user:null,token:null,data:null,db:null,snap:null,weekSel:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,again:0,online:navigator.onLine,toast:'',draft:{},hist:null};
 
 async function api(action,body){
   if(!window.APP_CONFIG.API_URL)throw new Error('API address is not set in config.js');
   const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token},body||{}))});
   const j=await r.json();
-  if(j.error==='auth'){await logout(true);throw new Error('Signed out. Sign in again.')}
+  if(j.error==='auth'){S.token=null;await kvSet('auth',null);render();throw new Error('Signed out. Sign in again. Your waiting entries are kept.')}
   if(!j.ok)throw new Error(j.error||'Request failed');
   return j;
 }
 
+/* ============ local view ============ */
+function rebuild(){
+  S.localErr={};
+  if(!S.data){S.db=null;S.snap=null;return}
+  const db=clone(S.data);db.opslog=[];
+  const have=new Set();[db.payments,db.dis,db.exp].forEach(t=>t.forEach(r=>have.add(r.entry_id)));
+  S.queue.forEach(op=>{
+    if(op.failed||have.has(op.entry_id))return;
+    try{applyOp_(db,op,S.user,op.client_time)}catch(e){S.localErr[op.entry_id]=String(e.message)}
+  });
+  S.db=db;
+  S.snap=snapshot_(db,S.weekSel,S.user);
+}
+async function refreshQueue(){
+  S.queue=(await qAll()).sort((a,b)=>(a.seq||0)-(b.seq||0)||String(a.client_time).localeCompare(String(b.client_time)));
+  S.queue.forEach(o=>{if((o.seq||0)>lastSeq)lastSeq=o.seq});
+}
+
 /* ============ sync ============ */
-async function refreshQueue(){S.queue=await qAll()}
 async function syncNow(manual){
-  if(S.busy||!S.token)return;
+  if(!S.token)return;
+  if(S.busy){S.again++;return}
   await refreshQueue();
+  const ops=S.queue.filter(o=>!o.failed);
   S.busy=true;render();
+  let ok=false;
   try{
-    const ops=S.queue.filter(o=>!o.failed);
-    const j=await api('sync',{ops,week_date:S.snap&&S.snap.week_date});
+    const j=await api('sync',{ops});
     const byId={};(j.results||[]).forEach(r=>byId[r.entry_id]=r);
     for(const o of ops){const r=byId[o.entry_id];
       if(r&&r.ok)await qDel(o.entry_id);
       else if(r){o.failed=r.error||'Rejected';await qPut(o)}}
-    S.snap=j.snapshot;await kvSet('snap',S.snap);
+    S.data=j.data;await kvSet('data',S.data);ok=true;
     const bad=(await qAll()).filter(o=>o.failed).length;
     toast(bad?bad+' entries were rejected. Check the Queue.':(ops.length?'Synced '+ops.length+' entries':'Up to date'));
   }catch(e){ if(manual)toast(e.message||'Could not reach the server') }
-  S.busy=false;await refreshQueue();render();
+  S.busy=false;await refreshQueue();rebuild();render();
+  if(ok&&S.again>0&&S.queue.some(o=>!o.failed)){S.again=0;syncNow(false)}else S.again=0;
 }
-async function loadSnap(week){
-  const j=await api('snapshot',{week_date:week});S.snap=j.snapshot;await kvSet('snap',S.snap);
-}
-function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast='';render()},3000)}
+function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast='';render()},3200)}
 
 /* ============ auth ============ */
 async function login(user_id,pin){
   const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',user_id,pin})});
   const j=await r.json();if(!j.ok)throw new Error(j.error||'Sign in failed');
-  S.user=j.user;S.token=j.token;S.snap=j.snapshot;
-  await kvSet('auth',{user:S.user,token:S.token});await kvSet('snap',S.snap);
+  S.user=j.user;S.token=j.token;S.data=j.data;
+  await kvSet('auth',{user:S.user,token:S.token});await kvSet('data',S.data);
+  await refreshQueue();rebuild();
 }
-async function logout(silent){S.user=null;S.token=null;await kvSet('auth',null);if(!silent)render();else render()}
+async function logout(){S.user=null;S.token=null;S.hist=null;await kvSet('auth',null);render()}
 
-/* ============ queue entry ============ */
+/* ============ saving an action: always on the phone first ============ */
 async function addOp(op){
-  op.entry_id=uid();op.client_time=nowStr();op.week_date=S.snap.week_date;op.by=S.user.user_id;
-  await qPut(op);await refreshQueue();render();
+  op.entry_id=uid();op.client_time=nowStr();op.seq=nextSeq();
+  if(!op.week_date)op.week_date=S.snap.week_date;
+  applyOp_(clone(S.db),op,S.user,op.client_time);
+  await qPut(op);await refreshQueue();rebuild();render();
   if(navigator.onLine)syncNow(false);
 }
-function pendingPaid(loan_id){return S.queue.filter(o=>o.type==='payment'&&o.loan_id===loan_id&&!o.failed).reduce((t,o)=>t+o.amount,0)}
-function pendingEntries(loan_id){return S.queue.filter(o=>o.type==='payment'&&o.loan_id===loan_id)}
+async function tryOp(op,okMsg){
+  try{await addOp(op);toast(navigator.onLine?okMsg:okMsg+'. Saved on this phone, it will upload when you have signal');return true}
+  catch(e){toast(e.message);return false}
+}
+const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 
 /* ============ views ============ */
 function render(){
   const a=$('#app');
-  if(!S.user){a.innerHTML=loginView();bindLogin();return}
+  if(!S.user||!S.token&&!S.data){a.innerHTML=loginView();bindLogin();return}
+  if(!S.token){a.innerHTML=loginView(true);bindLogin();return}
+  if(!S.snap){a.innerHTML=loginView();bindLogin();return}
   const sn=S.snap;
   const wk=sn.weeks.find(w=>w.week_date===sn.week_date);
   const closed=wk&&wk.status==='closed';
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
-  if(S.hist){a.innerHTML=historyView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory();return}
+  if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
   <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?'More':'Collection')}</h1>
   <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div>
@@ -156,15 +189,15 @@ function render(){
   if(S.tab==='more')bindMore();
 }
 
-function loginView(){return`<div class="login"><h1 style="font-size:22px">Loan Collection</h1><p class="sub">Sign in to continue</p>
-<label>User</label><input id="u" autocomplete="username" value="staff" autocapitalize="off">
+function loginView(expired){return`<div class="login"><h1 style="font-size:22px">Loan Collection</h1><p class="sub">${expired?'Sign in again to sync. Your waiting entries are kept.':'Sign in to continue'}</p>
+<label>User</label><input id="u" autocomplete="username" value="${S.user?esc(S.user.user_id):'staff'}" autocapitalize="off">
 <label>PIN</label><input id="p" type="password" inputmode="numeric" autocomplete="current-password">
 <div class="err" id="e"></div><button class="pri" id="go" style="width:100%">Sign in</button>
 ${window.APP_CONFIG.API_URL?'':'<p class="err">API address is not set in config.js</p>'}</div>`}
 function bindLogin(){
   const go=async()=>{const e=$('#e');e.textContent='';$('#go').disabled=true;
-    try{await login($('#u').value.trim(),$('#p').value.trim());S.route=null;await refreshQueue();render();syncNow(false)}
-    catch(x){e.textContent=navigator.onLine?x.message:'You need signal for the first sign in';$('#go').disabled=false}};
+    try{await login($('#u').value.trim(),$('#p').value.trim());S.route=null;render();syncNow(false)}
+    catch(x){e.textContent=navigator.onLine?x.message:'You need signal to sign in';$('#go').disabled=false}};
   $('#go').onclick=go;$('#p').onkeydown=e=>{if(e.key==='Enter')go()};
 }
 
@@ -181,20 +214,20 @@ function collectView(closed){
   const q=S.q.toLowerCase();
   if(q)list=list.filter(l=>(l.customer+' '+l.agent).toLowerCase().includes(q));
   if(S.filter==='od')list=list.filter(l=>l.overdue);
-  if(S.filter==='np')list=list.filter(l=>!(l.paid_week+pendingPaid(l.loan_id)));
+  if(S.filter==='np')list=list.filter(l=>!l.paid_week);
+  const waiting=qIds();
   const cards=list.map(l=>{
-    const pend=pendingEntries(l.loan_id);const pp=pendingPaid(l.loan_id);
-    const paid=l.paid_week+pp;const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
-    const saved=l.entries.map(e=>`<span class="chip ok">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
-    const pq=pend.map(o=>`<span class="chip warn">${inr(o.amount)} ${o.mode==='upi'?'UPI':'cash'} ${o.failed?'rejected':'waiting'}</span>`).join(' ');
+    const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
+    const saved=l.entries.map(e=>`<span class="chip ${waiting.has(e.id)?'warn':'ok'}">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${waiting.has(e.id)?' waiting':''}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
+    const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ');
     return`<div class="card ${l.overdue?'od':''}"><div class="row"><div data-h="${l.loan_id}" style="cursor:pointer;flex:1"><p class="nm">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>
     <p class="sub">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
-    <span class="chip">Bal ${inr(l.balance-pp)}</span></div>
-    ${saved||pq?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${pq}</div>`:''}
+    <span class="chip">Bal ${inr(l.balance)}</span></div>
+    ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
     ${closed?'':`<div class="row" style="margin-top:8px;align-items:stretch"><input class="amt" style="width:96px" inputmode="numeric" placeholder="${inr(l.weekly_amt)}" data-a="${l.loan_id}" value="${esc(d.amt)}">
     <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
     <button class="pri" data-s="${l.loan_id}">Save</button></div>`}</div>`}).join('');
-  const sum=list.reduce((t,l)=>t+l.paid_week+pendingPaid(l.loan_id),0);
+  const sum=list.reduce((t,l)=>t+l.paid_week,0);
   return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
 }
 function bindCollect(closed){
@@ -209,11 +242,11 @@ function bindCollect(closed){
     const id=b.dataset.s,l=S.snap.loans.find(x=>x.loan_id===id),d=S.draft[id]||{amt:'',mode:'cash'};
     const amt=Number(String(d.amt||l.weekly_amt).replace(/[^\d.]/g,''));
     if(!(amt>0)){toast('Enter an amount');return}
-    delete S.draft[id];await addOp({type:'payment',loan_id:id,amount:amt,mode:d.mode||'cash'});toast('Saved '+inr(amt));
+    if(await tryOp({type:'payment',loan_id:id,amount:amt,mode:d.mode||'cash'},'Saved '+inr(amt)))delete S.draft[id];
   });
   document.querySelectorAll('[data-rev]').forEach(a=>a.onclick=async e=>{e.preventDefault();
     if(!confirm('Undo this payment?'))return;
-    try{const j=await api('reversePayment',{entry_id:a.dataset.rev,new_entry_id:uid(),week_date:S.snap.week_date});S.snap=j.snapshot;render()}catch(x){toast(x.message)}});
+    await tryOp({type:'reverse',target_entry_id:a.dataset.rev},'Payment undone')});
 }
 function newLoanModal(){
   const sn=S.snap,s=sn.settings;
@@ -232,28 +265,27 @@ function newLoanModal(){
     const c=$('#n_c').value.trim(),p=Number($('#n_p').value);
     if(!c){$('#n_e').textContent='Enter the customer name';return}
     if(!(p>0)){$('#n_e').textContent='Enter the loan amount';return}
-    await addOp({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),principal:p,weekly_amt:Number($('#n_w').value)||0,waived:Number($('#n_v').value)||0});
-    m.remove();toast(navigator.onLine?'Loan saved':'Loan saved. It will upload when you have signal');
+    if(await tryOp({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),principal:p,weekly_amt:Number($('#n_w').value)||0,waived:Number($('#n_v').value)||0},'Loan saved'))m.remove();
+    else $('#n_e').textContent=S.toast;
   };
 }
 
 /* ---- cash book ---- */
 function cashView(closed){
   const cb=S.snap.cashbook;
-  if(!cb)return`<div class="empty">No week started yet.</div>`;
-  const h=cb.head;
-  const pendPay=S.queue.filter(o=>o.type==='payment'&&!o.failed).length;
+  if(!cb)return`<div class="empty">No week started yet. Start one under More.</div>`;
+  const h=cb.head,pend=S.queue.filter(o=>!o.failed).length;
   const lines=cb.lines.map(l=>`<div class="card"><div class="row"><p class="nm">${esc(l.name)}</p><b>${inr(l.closing)}</b></div>
   <p class="line">Opening ${inr(l.opening)} · Collection ${inr(l.collection)} · Charge +${inr(l.charge)} · Loans -${inr(l.adapu)} · Waived -${inr(l.waived)} · Expense -${inr(l.expense)}</p></div>`).join('');
-  const t=cb.totals;
-  const dv=cb.diff;
-  return`${pendPay||S.queue.some(o=>!o.failed)?`<div class="card" style="background:var(--warnbg);color:var(--warn)">${S.queue.filter(o=>!o.failed).length} entries are still waiting to sync. Sync before you close the week.</div>`:''}
+  const t=cb.totals,dv=cb.diff;
+  const inp=(id,v)=>closed?`<span>${inr(v)}</span>`:`<input class="amt" id="${id}" style="width:120px" inputmode="numeric" value="${v}">`;
+  return`${pend?`<div class="card" style="background:var(--warnbg);color:var(--warn)">Includes ${pend} entries that are not synced yet.</div>`:''}
   <div class="card"><div class="row"><b>Head office row</b><span class="sub">before the routes</span></div>
-  <div class="kv"><span>Opening cash with first route</span>${closed?`<span>${inr(cb.first_route_opening)}</span>`:`<input class="amt" id="h_fr" style="width:120px" inputmode="numeric" value="${cb.first_route_opening}">`}</div>
-  <div class="kv"><span>Head collection</span>${closed?`<span>${inr(h.collection)}</span>`:`<input class="amt" id="h_c" style="width:120px" inputmode="numeric" value="${h.collection}">`}</div>
-  <div class="kv"><span>Head loans given</span>${closed?`<span>${inr(h.adapu)}</span>`:`<input class="amt" id="h_a" style="width:120px" inputmode="numeric" value="${h.adapu}">`}</div>
-  <div class="kv"><span>Head waived</span>${closed?`<span>${inr(h.patru)}</span>`:`<input class="amt" id="h_p" style="width:120px" inputmode="numeric" value="${h.patru}">`}</div>
-  <div class="kv"><span>Head expense</span>${closed?`<span>${inr(h.expense)}</span>`:`<input class="amt" id="h_e" style="width:120px" inputmode="numeric" value="${h.expense}">`}</div>
+  <div class="kv"><span>Opening cash with first route</span>${inp('h_fr',cb.first_route_opening)}</div>
+  <div class="kv"><span>Head collection</span>${inp('h_c',h.collection)}</div>
+  <div class="kv"><span>Head loans given</span>${inp('h_a',h.adapu)}</div>
+  <div class="kv"><span>Head waived</span>${inp('h_p',h.patru)}</div>
+  <div class="kv"><span>Head expense</span>${inp('h_e',h.expense)}</div>
   <div class="kv t"><span>Head closing</span><span>${inr(h.closing)}</span></div></div>
   ${lines}
   <div class="card"><div class="kv"><span>Total opening</span><span>${inr(cb.total_opening)}</span></div>
@@ -264,7 +296,7 @@ function cashView(closed){
   <div class="kv"><span>Expense (routes)</span><span>-${inr(t.expense)}</span></div>
   <div class="kv t"><span>Computed closing</span><span>${inr(cb.total_closing)}</span></div>
   <div class="kv"><span>Cash counted</span>${closed?`<span>${inr(cb.counted_cash||0)}</span>`:`<input class="amt" id="h_cc" style="width:120px" inputmode="numeric" value="${cb.counted_cash==null?'':cb.counted_cash}">`}</div>
-  <div class="kv"><span>Difference</span><b id="dv" style="color:var(--${dv===0?'ok':'bad'})">${dv==null?'enter counted cash':(dv===0?'0 · tallied':inr(dv)+' · not tallied')}</b></div>
+  <div class="kv"><span>Difference</span><b style="color:var(--${dv===0?'ok':'bad'})">${dv==null?'enter counted cash':(dv===0?'0 · tallied':inr(dv)+' · not tallied')}</b></div>
   ${closed?`<p class="sub">Closed by ${esc(cb.closed_by)} ${esc(cb.closed_at)}${cb.note?' · '+esc(cb.note):''}</p>`:`<label>Note (needed if not tallied)</label><input id="h_n" value="${esc(cb.note||'')}"><div class="row" style="margin-top:12px"><button id="h_sv" style="flex:1">Save figures</button><button class="pri" id="h_cl" style="flex:1">Close week</button></div>`}
   ${closed&&S.user.role==='admin'?'<div style="margin-top:12px"><button id="h_ro">Reopen week</button></div>':''}</div>
   <div class="card"><b>Add expense</b>${closed?'':`<div class="row" style="margin-top:8px"><select id="x_r" style="flex:1">${S.snap.routes.map(r=>`<option value="${r.route_id}">${esc(r.name)}</option>`).join('')}</select><input id="x_a" class="amt" style="width:100px" inputmode="numeric" placeholder="Amount"></div><input id="x_n" placeholder="Note" style="margin-top:8px"><button id="x_s" class="pri" style="margin-top:8px;width:100%">Save expense</button>`}</div>`;
@@ -272,65 +304,69 @@ function cashView(closed){
 function figs(){const g=i=>$('#'+i)?Number($('#'+i).value)||0:undefined;
   return{first_route_opening:g('h_fr'),head_collection:g('h_c'),head_adapu:g('h_a'),head_patru:g('h_p'),head_expense:g('h_e'),counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
 function bindCash(closed){
-  if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;try{const j=await api('weekReopen',{week_date:S.snap.week_date});S.snap=j.snapshot;render()}catch(x){toast(x.message)}};return}
-  const act=async(a,extra)=>{
-    if(!navigator.onLine){toast('You need signal for this');return}
-    if(a==='weekClose'&&S.queue.some(o=>!o.failed)){toast('Sync the waiting entries first');await syncNow(true);if(S.queue.some(o=>!o.failed))return}
-    try{const j=await api(a,Object.assign(figs(),extra||{}));S.snap=j.snapshot;await kvSet('snap',S.snap);toast(a==='weekClose'?'Week closed':'Saved');render()}catch(x){toast(x.message)}};
-  $('#h_sv').onclick=()=>act('weekSave');
-  $('#h_cl').onclick=()=>{if(confirm('Close this week? Entries will be locked.'))act('weekClose',{note:$('#h_n').value})};
+  if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;await tryOp({type:'weekReopen',week_date:S.snap.week_date},'Week reopened')};return}
+  $('#h_sv').onclick=()=>tryOp(Object.assign(figs(),{type:'weekSave'}),'Saved');
+  $('#h_cl').onclick=async()=>{if(!confirm('Close this week? Entries will be locked.'))return;
+    await tryOp(Object.assign(figs(),{type:'weekClose',note:$('#h_n').value}),'Week closed')};
   $('#x_s').onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
-    await addOp({type:'expense',route_id:$('#x_r').value,amount:a,note:$('#x_n').value});toast('Expense saved')};
+    await tryOp({type:'expense',route_id:$('#x_r').value,amount:a,note:$('#x_n').value},'Expense saved')};
 }
 
 /* ---- queue ---- */
+function opLabel(o){
+  const nm=id=>{const l=S.db&&S.db.loans.find(x=>x.loan_id===id);return l?l.customer:id};
+  switch(o.type){
+    case 'payment':return['Payment · '+nm(o.loan_id),inr(o.amount)+' '+(o.mode==='upi'?'UPI':'cash')];
+    case 'loan':return['New loan · '+o.customer,inr(o.principal)+(o.close_loan_id?' · closes old loan':'')];
+    case 'expense':return['Expense',inr(o.amount)+(o.note?' · '+o.note:'')];
+    case 'reverse':return['Undo payment',''];
+    case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
+    case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
+    case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
+    case 'weekClose':return['Close week '+fmtDate(o.week_date),''];
+    case 'weekReopen':return['Reopen week '+fmtDate(o.week_date),''];
+  }return[o.type,''];
+}
 function queueView(){
-  if(!S.queue.length)return`<div class="empty">Nothing waiting. Everything is synced.</div><div style="text-align:center"><button id="sy">Sync now</button></div>`;
-  const nm=id=>{const l=S.snap.loans.find(x=>x.loan_id===id);return l?l.customer:id};
-  return`<div style="margin-bottom:10px"><button class="pri" id="sy">${S.busy?'Syncing…':'Sync now'}</button></div>`+S.queue.map(o=>`<div class="card"><div class="row"><div><p class="nm">${esc(o.type==='payment'?nm(o.loan_id):o.type==='loan'?o.customer:'Expense')}</p>
-  <p class="sub">${esc(o.type)} · ${inr(o.amount||o.principal)} ${o.mode||''} · ${esc(o.client_time)}</p>${o.failed?`<p class="sub" style="color:var(--bad)">${esc(o.failed)}</p>`:''}</div>
-  <button class="sm" data-d="${o.entry_id}">Remove</button></div></div>`).join('');
+  const head=`<div style="margin-bottom:10px"><button class="pri" id="sy">${S.busy?'Syncing…':'Sync now'}</button></div>`;
+  if(!S.queue.length)return`<div class="empty">Nothing waiting. Everything is synced.</div><div style="text-align:center">${head}</div>`;
+  return head+S.queue.map(o=>{const[a,b]=opLabel(o);return`<div class="card"><div class="row"><div><p class="nm">${esc(a)}</p>
+  <p class="sub">${esc(b)}${b?' · ':''}${esc(o.client_time)}</p>${o.failed?`<p class="sub" style="color:var(--bad)">${esc(o.failed)}</p>`:(S.localErr&&S.localErr[o.entry_id]?`<p class="sub" style="color:var(--warn)">Not applied on this phone: ${esc(S.localErr[o.entry_id])}. The server will decide.</p>`:'')}</div>
+  <button class="sm" data-d="${o.entry_id}">Remove</button></div></div>`}).join('');
 }
 function bindQueue(){const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
-  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this waiting entry?'))return;await qDel(b.dataset.d);await refreshQueue();render()})}
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this entry? It will not be saved.'))return;await qDel(b.dataset.d);await refreshQueue();rebuild();render()})}
 
 /* ---- more ---- */
 function moreView(){
   const sn=S.snap,last=sn.weeks[sn.weeks.length-1];
   const canNew=!last||last.status==='closed';
+  const startQueued=S.queue.some(o=>o.type==='weekStart'&&!o.failed);
   return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
-  <div class="card"><b>Start next week</b><p class="sub">${canNew?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
-  ${canNew?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
+  <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
+  ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
 function bindMore(){
-  $('#wk').onchange=async e=>{try{await loadSnap(e.target.value);S.tab='cash';render()}catch(x){toast(x.message)}};
-  const b=$('#nws');if(b)b.onclick=async()=>{try{const j=await api('weekStart',{week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0});S.snap=j.snapshot;await kvSet('snap',S.snap);S.tab='collect';toast('Week started');render()}catch(x){toast(x.message)}};
-  $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. Sign out anyway?'))return;logout()};
+  $('#wk').onchange=e=>{S.weekSel=e.target.value;rebuild();S.tab='cash';render()};
+  const b=$('#nws');if(b)b.onclick=async()=>{S.weekSel=null;
+    if(await tryOp({type:'weekStart',week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0},'Week started')){S.tab='collect';render()}};
+  $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
 }
 
-/* ---- loan history ---- */
-async function openHistory(id){
-  const l=S.snap.loans.find(x=>x.loan_id===id);
-  S.hist={loading:true,loan_id:id,customer:l?l.customer:'',scroll:window.scrollY};render();
-  try{
-    if(!navigator.onLine)throw new Error('You need signal to see the history');
-    const j=await api('loanHistory',{loan_id:id});
-    S.hist=Object.assign({scroll:S.hist.scroll},j.history);
-  }catch(e){S.hist.loading=false;S.hist.error=e.message}
-  render();
-}
-function closeHistory(){const y=S.hist&&S.hist.scroll||0;S.hist=null;render();window.scrollTo(0,y)}
-function historyView(){
-  const h=S.hist;
-  const top=`<header><div class="row"><button class="sm" id="hb">&larr; Back</button>${h.status?`<span class="chip ${h.status==='open'?'ok':''}">${h.status==='open'?'Open':'Closed'}</span>`:''}</div>
-  <h1 style="margin-top:8px">${esc(h.customer||'')}</h1>${h.route?`<p class="sub">${h.agent?'Agent '+esc(h.agent)+' · ':''}route ${esc(h.route)}${h.start_date?' · started '+fmtDate(h.start_date):''}</p>`:''}</header>`;
-  if(h.loading)return top+'<main><div class="empty">Loading…</div></main>';
-  if(h.error)return top+`<main><div class="empty">${esc(h.error)}</div></main>`;
+/* ---- loan history (works offline, from the copy on this phone) ---- */
+function openHistory(id){S.hist={loan_id:id,scroll:window.scrollY};render()}
+function closeHistory(){const y=S.hist&&S.hist.scroll||0;S.hist=null;render();try{window.scrollTo(0,y)}catch(e){}}
+function historyView(closed){
+  let h;try{h=loanHistory_(S.db,S.hist.loan_id)}catch(e){S.hist=null;return'<div class="empty">Loan not found.</div>'}
+  const top=`<header><div class="row"><button class="sm" id="hb">&larr; Back</button><span class="chip ${h.status==='open'?'ok':''}">${h.status==='open'?'Open':'Closed'}</span></div>
+  <h1 style="margin-top:8px">${esc(h.customer)}</h1><p class="sub">${h.agent?'Agent '+esc(h.agent)+' · ':''}route ${esc(h.route)}${h.start_date?' · started '+fmtDate(h.start_date):''}</p>
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="hclone" style="flex:1">Clone as new loan</button>${h.status==='open'?'<button id="hclose" style="flex:1">Close loan</button>':(S.user.role==='admin'?'<button id="hreopen" style="flex:1">Reopen loan</button>':'')}</div></header>`;
+  const waiting=qIds();
   const met=(l,v)=>`<div class="card" style="margin:0;padding:10px"><div class="sub" style="margin:0">${l}</div><div style="font-size:16px;font-weight:600">${v}</div></div>`;
   const given=h.given.length?h.given.map(g=>`<div class="card"><div class="row"><div><p class="nm">${fmtDate(g.week_date)}</p><p class="sub">Writing charge ${inr(g.charge)} · waived ${inr(g.waived)}</p></div><b>${inr(g.adapu)}</b></div></div>`).join(''):'<div class="card"><p class="sub" style="margin:0">Loan given: not recorded</p></div>';
   const lines=h.lines.map(x=>{
-    const en=x.entries.map(e=>`<span class="chip">${e.mode==='upi'?'UPI':'Cash'}</span> <span class="sub">${e.imported?'imported from Excel':'by '+esc(e.by)+(e.at?' · '+esc(e.at.slice(11,16)):'')}</span>${S.user.role==='admin'&&x.week_status==='open'&&!e.imported?` <a href="#" data-rev="${esc(e.id)}" style="color:var(--pri);font-size:12px">undo</a>`:''}`).join('<br>');
+    const en=x.entries.map(e=>`<span class="chip">${e.mode==='upi'?'UPI':'Cash'}</span> <span class="sub">${waiting.has(e.id)?'waiting to sync':e.imported?'imported from Excel':'by '+esc(e.by)+(e.at?' · '+esc(e.at.slice(11,16)):'')}</span>${S.user.role==='admin'&&x.week_status==='open'&&!e.imported?` <a href="#" data-rev="${esc(e.id)}" style="color:var(--pri);font-size:12px">undo</a>`:''}`).join('<br>');
     const none=!x.entries.length&&!x.amount;
     return`<div class="card"><div class="row"><div><p class="nm">${fmtDate(x.week_date)}</p><p class="sub">${none?'No payment · week missed':en||'&nbsp;'}${x.reversals?' · '+x.reversals+' undone':''}</p></div>
     <div style="text-align:right"><b style="${none?'color:var(--mut)':''}">${inr(x.amount)}</b><p class="sub" style="margin:0">Balance ${inr(x.balance)}</p></div></div></div>`}).join('');
@@ -338,13 +374,48 @@ function historyView(){
   <p class="sub" style="margin:8px 2px">Loan given</p>${given}
   <p class="sub" style="margin:8px 2px">Payments · newest first</p>${lines||'<div class="empty">No weeks yet.</div>'}</main>`;
 }
-function bindHistory(){
+function bindHistory(closed){
   $('#hb').onclick=closeHistory;
+  const id=S.hist.loan_id;
+  $('#hclone').onclick=()=>cloneModal();
+  const cx=$('#hclose');if(cx)cx.onclick=async()=>{
+    const bal=loanBalance_(S.db,id);
+    if(bal>0.009&&S.user.role!=='admin'){toast('Only admin can close a loan with a balance of '+inr(bal));return}
+    if(!confirm(bal>0.009?'Close this loan with a balance of '+inr(bal)+' still unpaid?':'Close this loan?'))return;
+    await tryOp({type:'loanStatus',loan_id:id,status:'closed'},'Loan closed')};
+  const ro=$('#hreopen');if(ro)ro.onclick=()=>tryOp({type:'loanStatus',loan_id:id,status:'open'},'Loan reopened');
   document.querySelectorAll('[data-rev]').forEach(a=>a.onclick=async e=>{e.preventDefault();
-    if(!confirm('Undo this payment?'))return;
-    try{await api('reversePayment',{entry_id:a.dataset.rev,new_entry_id:uid(),week_date:S.snap.week_date});
-      const j=await api('loanHistory',{loan_id:S.hist.loan_id});S.hist=Object.assign({scroll:S.hist.scroll},j.history);
-      const sj=await api('snapshot',{week_date:S.snap.week_date});S.snap=sj.snapshot;await kvSet('snap',S.snap);render()}catch(x){toast(x.message)}});
+    if(!confirm('Undo this payment?'))return;await tryOp({type:'reverse',target_entry_id:a.dataset.rev},'Payment undone')});
+}
+function cloneModal(){
+  const h=loanHistory_(S.db,S.hist.loan_id),sn=S.snap,st=sn.settings;
+  const wk=sn.weeks.find(w=>w.week_date===sn.week_date);
+  if(!wk||wk.status==='closed'){toast('The week is closed. Start a new week first.');return}
+  const m=document.createElement('div');m.className='modal';
+  const canClose=h.status==='open';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan for ${esc(h.customer)}</h1>
+  <p class="sub">Route ${esc(h.route)}${h.agent?' · Agent '+esc(h.agent):''} · the old loan stays open</p>
+  <label>Loan amount (Adapu)</label><input id="c_p" inputmode="numeric" value="${h.suggest_principal||''}">
+  <label>Weekly amount</label><input id="c_w" inputmode="numeric" placeholder="auto">
+  <label>Writing charge waived</label><input id="c_v" inputmode="numeric" placeholder="0">
+  <p class="sub" id="c_h"></p>
+  ${canClose?`<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="c_x" style="width:auto"> Also close the old loan (balance ${inr(h.balance)})</label>`:''}
+  <div class="err" id="c_e"></div>
+  <div class="row"><button id="c_a" style="flex:1">Save and add another</button><button class="pri" id="c_s" style="flex:1">Save loan</button></div>
+  <div style="margin-top:8px"><button id="c_n" style="width:100%">Cancel</button></div></div>`;
+  document.body.appendChild(m);
+  const upd=()=>{const p=Number($('#c_p').value)||0,pay=p*(1+st.loan_interest);$('#c_h').textContent=p?`Payable ${inr(pay)} · weekly about ${inr(pay/st.loan_weeks)} · charge ${inr(p*st.charge_pct)}`:''};
+  upd();$('#c_p').oninput=upd;$('#c_n').onclick=()=>m.remove();
+  const save=async again=>{
+    const p=Number($('#c_p').value);
+    if(!(p>0)){$('#c_e').textContent='Enter the loan amount';return}
+    const closeOld=canClose&&$('#c_x')&&$('#c_x').checked;
+    const ok=await tryOp({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',principal:p,weekly_amt:Number($('#c_w').value)||0,waived:Number($('#c_v').value)||0,close_loan_id:closeOld?h.loan_id:''},'Loan saved');
+    if(!ok){$('#c_e').textContent=S.toast;return}
+    if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';return}
+    m.remove();closeHistory();
+  };
+  $('#c_s').onclick=()=>save(false);$('#c_a').onclick=()=>save(true);
 }
 
 /* ============ boot ============ */
@@ -353,10 +424,11 @@ window.addEventListener('offline',()=>{S.online=false;render()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)syncNow(false)});
 (async()=>{
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-  const a=await kvGet('auth'),sn=await kvGet('snap');
-  if(a&&a.token&&sn){S.user=a.user;S.token=a.token;S.snap=sn}
-  await refreshQueue();render();
-  if(S.user&&navigator.onLine)syncNow(false);
+  const a=await kvGet('auth'),d=await kvGet('data');
+  if(d)S.data=d;
+  if(a&&a.user){S.user=a.user;S.token=a.token}
+  await refreshQueue();rebuild();render();
+  if(S.token&&navigator.onLine)syncNow(false);
 })();
 </script>
 </body>
