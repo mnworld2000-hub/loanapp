@@ -119,6 +119,10 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .wkc .sg i{animation:wkb 1s ease-in-out infinite}
 .hero{box-sizing:border-box;height:112px;padding:12px;margin-bottom:20px}.hero .v{font-size:26px;margin-top:4px}.hero .hlg{margin-top:4px}
 @media (prefers-reduced-motion:reduce){.wkc .sg i{animation:none}}
+.dst{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(135deg,#E6F1FB 0%,#EEEDFE 55%,#FBEAF0 100%);border:1px solid #CECBF6;border-radius:14px;padding:7px 10px}
+.dst b{font-weight:600;font-size:13px;color:#26215C;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dst p{margin:0;font-size:10px;color:#534AB7}
+.dsi{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#534AB7,#185FA5);display:flex;align-items:center;justify-content:center;flex:none}
+.dsa{font-size:12px;font-weight:600;color:#fff;background:#3B6D11;border-radius:10px;padding:3px 10px;flex:none}
 .qb button{border-top-width:4px}
 .qb button .dn{font-size:11px;font-weight:600;margin:0}
 .dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
@@ -320,7 +324,7 @@ async function login(user_id,pin){
   await kvSet('auth',{user:S.user,token:S.token});await kvSet('data',S.data);
   await refreshQueue();rebuild();
 }
-async function logout(){S.user=null;S.token=null;S.hist=null;await kvSet('auth',null);render()}
+async function logout(){S.user=null;S.token=null;S.hist=null;placeLast='';await kvSet('auth',null);await kvSet('place',null);render()}
 
 /* ============ saving an action: always on the phone first ============ */
 async function addOp(op){
@@ -340,9 +344,34 @@ const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 /* ============ views ============ */
 /* ---- Back button: step back through screens instead of leaving the app ---- */
 const navKey=()=>JSON.stringify({o:S.home?(S.hs||'home'):null,d:S.home?null:S.dist,t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null});
+/* Remember where the user is, so a refresh or reopening the app lands on the same screen (kept on this phone). */
+let placeLast='';
+function savePlace(){
+  if(!S.user||!S.snap)return;
+  const p={u:S.user.user_id,home:!!S.home,hs:S.hs||null,dist:S.dist||null,sel:S.sel||null,tab:S.tab||'collect',sub:S.sub||null,hist:S.hist?S.hist.loan_id:null,
+    cbRoute:S.cbRoute||null,route:S.route||null,weekSel:S.weekSel||null,dwk:S.dwk||null,filter:S.filter||'all',sort:S.sort||null,upF:S.upF||null};
+  const j=JSON.stringify(p);if(j===placeLast)return;placeLast=j;
+  try{kvSet('place',p).catch(()=>{})}catch(e){}
+}
+function restorePlace(pl){
+  const TABS_OK=['collect','cash','updated','queue','more'];
+  if(!pl||!S.user||pl.u!==S.user.user_id||!S.db){S.home=true;return}
+  if(pl.dist)S.dist=pl.dist;
+  S.sel=pl.sel||null;S.dwk=pl.dwk||{};S.filter=pl.filter||'all';S.sort=pl.sort||null;S.upF=pl.upF||null;S.cbRoute=pl.cbRoute||null;S.route=pl.route||null;
+  S.weekSel=pl.weekSel||null;
+  rebuild();
+  if(S.weekSel&&!S.snap.weeks.some(w=>w.week_date===S.weekSel)){S.weekSel=null;rebuild()}
+  if(pl.dist&&S.dist!==pl.dist){S.home=true;return}              // that district is gone or inactive: start at the dashboard
+  if(pl.home){S.home=true;S.hs=['maint','cats'].indexOf(pl.hs)>=0?pl.hs:null;return}
+  S.home=false;S.hs=null;
+  S.tab=TABS_OK.indexOf(pl.tab)>=0?pl.tab:'collect';
+  S.sub=(S.tab==='more'&&['order','excel','start'].indexOf(pl.sub)>=0)?pl.sub:null;
+  S.hist=(pl.hist&&S.db.loans.some(l=>l.loan_id===pl.hist))?{loan_id:pl.hist,scroll:0}:null;
+}
 let navLast=null;
 function navSync(){
   if(!S.user||!S.snap)return;
+  savePlace();
   const k=navKey();
   if(navLast===null){try{history.replaceState({k:k,b:1},'')}catch(e){}navLast=k;return}
   if(k!==navLast){try{history.pushState({k:k},'')}catch(e){}navLast=k}
@@ -384,7 +413,7 @@ function render(){
    ${S.online?'':'<span class="chip warn">Offline</span>'}
    ${closed?'<span class="chip ok">Closed · view only</span>':'<span class="chip warn">Open</span>'}
    ${pend?`<span class="chip warn">${pend} waiting</span>`:''}${fail?`<span class="chip bad">${fail} rejected</span>`:''}
-  </div></div></header>
+  </div></div>${dateStrip(sn,closed)}</header>
   <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):isUp?updatedView():moreView()}</main>
   <div class="hbw"><nav class="hbar hb5" id="hb5">
    <button data-t="collect" class="${S.tab==='collect'?'on bl':''}">${ic('collect','#185FA5',20)}Collect</button>
@@ -455,9 +484,9 @@ function collectView(closed){
     const ph=l.phones&&l.phones[0];
     const greyBtn=(svg,label)=>`<button type="button" data-edit="${l.loan_id}" aria-label="${label} for ${esc(l.customer)}: add a phone number" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px dashed var(--bd);border-radius:8px;line-height:0;color:var(--mut);opacity:.55;background:none;min-width:0;width:auto">${svg}</button>`;
     const icons=ph?`<a href="tel:${esc(telNum(ph))}" aria-label="Call ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:8px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#1a5fa8"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg></a><a href="https://wa.me/${esc(waNum(ph))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#25D366"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg></a>`:greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg>`,'Call')+greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg>`,'WhatsApp');
-    return`<div class="card ${dupGroups_(l.entries).length?'dbl':l.inactive?'inact':l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)}${l.inactive?'<span class="itag">Inactive</span>':''} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
-    <p class="sub" data-h="${l.loan_id}" style="cursor:pointer">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
-    <span class="chip" style="margin-left:8px;white-space:nowrap">Bal ${inr(l.balance)}</span></div>
+    return`<div class="card ${dupGroups_(l.entries).length?'dbl':l.inactive?'inact':l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0;flex:0 1 auto;min-width:0">${esc(l.customer)}${l.inactive?'<span class="itag">Inactive</span>':''} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
+    <p class="sub" data-h="${l.loan_id}" style="cursor:pointer">${l.agent?esc(l.agent):'&nbsp;'}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
+    <div style="margin-left:8px;text-align:right;flex:none"><span class="chip" style="white-space:nowrap">Bal ${inr(l.balance)}</span><p class="sub" style="margin:3px 0 0;white-space:nowrap">weekly ${inr(l.weekly_amt)}</p></div></div>
     ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
     ${closed?'':`<div class="row" style="margin-top:8px;align-items:stretch"><input class="amt" style="width:96px" inputmode="numeric" placeholder="${inr(l.weekly_amt)}" data-a="${l.loan_id}" value="${esc(d.amt)}">
     <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
@@ -482,6 +511,13 @@ function scrollHints(){
     if(el.classList.contains('wkr')){const c=el.querySelector('.wk.on');if(c){el.scrollLeft=Math.max(0,c.offsetLeft-(el.clientWidth-c.offsetWidth)/2);upd()}}
     if(cur&&el.id==='hb5'){const x=cur.offsetLeft-(el.clientWidth-cur.offsetWidth)/2;el.scrollLeft=Math.max(0,x);upd()}
   });
+}
+/* date range of the week being viewed, with its collected total */
+function dateStrip(sn,closed){
+  const wk=sn.week_date;if(!wk)return'';
+  const end=addDays(wk,6),dn=iso=>DAYN[new Date(iso+'T00:00:00Z').getUTCDay()]+' '+iso.slice(8,10)+'.'+iso.slice(5,7);
+  const tot=sn.cashbook?sn.cashbook.totals.collection:0;
+  return`<div class="dst"><div style="display:flex;align-items:center;gap:8px;min-width:0"><span class="dsi">${ic('cal','#fff',16)}</span><div style="line-height:1.2;min-width:0"><b>${dn(wk)} &rarr; ${dn(end)}.${end.slice(0,4)}</b><p>Week of ${wk.slice(8,10)}.${wk.slice(5,7)} · ${closed?'Closed':'Open'}</p></div></div><span class="dsa">&#8377;${inr(tot)}</span></div>`;
 }
 /* ---- Last updated: this week's collections, loans given and expenses of the selected district, newest first ---- */
 function updatedList(){
@@ -1238,6 +1274,14 @@ function switchDist(id,quiet){
 }
 /* the week picked in the dashboard Weeks card, kept per district; it is dropped once that district moves to a newer current week */
 function pickedWeek(id){const d=(S.dash||[]).find(x=>x.district_id===id),p=S.dwk&&S.dwk[id];return d&&p&&p.cur===d.week_date?p.wk:null}
+/* the week shown for a district: the one picked in the Weeks card, else its current week */
+function viewWeek(id){
+  const d=(S.dash||[]).find(x=>x.district_id===id);if(!d)return'';
+  const dates=new Set(((S.db&&S.db.weeks)||[]).filter(w=>(w.district_id||'D1')===id).map(w=>w.week_date));
+  const pw=pickedWeek(id);
+  return (pw&&dates.has(pw))?pw:(d.week_date&&dates.has(d.week_date)?d.week_date:[...dates].sort().pop()||'');
+}
+const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function enterDist(id,tab){switchDist(id,true);const pw=pickedWeek(id);if(pw&&pw!==S.weekSel){S.weekSel=pw;rebuild()}S.home=false;S.hs=null;S.tab=tab||'collect';S.sub=null;render();window.scrollTo(0,0)}
 function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;render();window.scrollTo(0,0)}
 /* the district shown on the dashboard: always one (the first by default). Districts are never combined. */
@@ -1257,7 +1301,7 @@ function trendData(sel){
   return Object.keys(by).sort().slice(-10).map(k=>by[k]);
 }
 const TR_KEYS=[['c','Collection','#185FA5'],['a','Loans given','#993C1D'],['e','Expenses','#854F0B']];
-function trendSvg(rows){
+function trendSvg(rows,hi){
   if(rows.length<2)return'<p class="sub" style="margin:10px 0">The chart appears after two weeks of figures.</p>';
   const show=S.trShow=S.trShow||{c:true,a:true,e:true};
   const keys=TR_KEYS.filter(k=>show[k[0]]);
@@ -1276,8 +1320,10 @@ function trendSvg(rows){
   ends.sort((a,b)=>a.y-b.y);let prev=-99;
   const labels=ends.map(e=>{let ty=Math.max(e.y-6,T);if(ty-prev<10)ty=prev+10;prev=ty;return`<text x="${W-R-4}" y="${ty}" text-anchor="end" font-size="9" font-weight="600" fill="${e.col}">${inr(e.v)}</text>`}).join('');
   const bw=(W-L-R)/(n-1);
+  const hiI=rows.findIndex(r=>r.dt===hi);
+  const band=hiI>=0?`<rect x="${x(hiI)-bw/2}" y="${T}" width="${bw}" height="${H-T-B}" rx="5" fill="#3B6D11" opacity=".14"/><text x="${x(hiI)}" y="${H-8}" text-anchor="middle" font-size="9" font-weight="600" fill="#3B6D11">${fmtDate(hi).slice(0,5)}</text>`:'';
   const cols=rows.map((r,i)=>`<rect data-wk="${r.dt}" x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent" style="cursor:pointer"/>`).join('');
-  return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly collection, loans given and expenses over the last ${n} weeks">${grid}${lines}${labels}<text x="${L}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[0].dt).slice(0,5)}</text><text x="${W-R-24}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[n-1].dt).slice(0,5)}</text>${cols}</svg>`;
+  return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly collection, loans given and expenses over the last ${n} weeks">${grid}${band}${lines}${labels}<text x="${L}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[0].dt).slice(0,5)}</text><text x="${W-R-24}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[n-1].dt).slice(0,5)}</text>${cols}</svg>`;
 }
 function weekTip(r){
   if(!r)return'';
@@ -1288,8 +1334,7 @@ function weekTip(r){
 function weeksCard(sel,d){
   if(!sel||!d)return'';
   const dates=[...new Set(((S.db&&S.db.weeks)||[]).filter(w=>(w.district_id||'D1')===sel).map(w=>w.week_date))].sort();
-  const pw=pickedWeek(sel),cur=(pw&&dates.indexOf(pw)>=0)?pw:(d.week_date&&dates.indexOf(d.week_date)>=0?d.week_date:dates[dates.length-1]);
-  const DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const cur=viewWeek(sel),DAY=DAYN;
   const chips=dates.map(dt=>{const wd=DAY[new Date(dt+'T00:00:00Z').getUTCDay()];
     return`<button type="button" class="wk${dt===cur?' on':''}" data-dw="${dt}" aria-label="Week ${fmtDate(dt)}"><span>${wd}</span><b>${dt.slice(8,10)}.${dt.slice(5,7)}</b></button>`}).join('');
   return`<div class="wkc"><div class="wkh"><span class="wki">${ic('cal','#fff',18)}</span><b>Weeks</b></div>${dates.length?`<div class="wkw"><div class="wkr">${chips}</div></div>`:'<p class="sub" style="margin:6px 0 0">No weeks started for this district yet.</p>'}</div>`;
@@ -1301,23 +1346,28 @@ function dashboardView(){
   const hr=new Date().getHours(),gr=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
   const scope=sel?ds.filter(d=>d.district_id===sel):ds;
   const selName=sel&&scope[0]?scope[0].name:'';
-  let coll=0,exp=0,paid=0,cust=0,inact=0;
-  scope.forEach(d=>{let cb=null;try{cb=cashBook_(S.db,d.week_date,d.district_id)}catch(e){}
-    if(cb){coll+=cb.totals.collection;exp+=cb.totals.expense}paid+=d.paid;cust+=d.active;inact+=d.inactive});
+  let coll=0,exp=0,paid=0,cust=0,inact=0,dblN=0,odN=0;
+  const vw=sel?viewWeek(sel):'';
+  scope.forEach(d=>{let sn=null;try{sn=snapshot_(S.db,viewWeek(d.district_id)||d.week_date,S.user,d.district_id)}catch(e){}
+    if(!sn)return;
+    const cb=sn.cashbook,act=sn.loans.filter(l=>!l.inactive);
+    if(cb){coll+=cb.totals.collection;exp+=cb.totals.expense}
+    paid+=act.filter(l=>l.paid_week>0).length;cust+=act.length;inact+=sn.loans.length-act.length;
+    d._dbl=sn.doubles;d._od=act.filter(l=>l.overdue).length;dblN+=d._dbl;odN+=d._od});
   const notPaid=Math.max(cust-paid,0),all=cust+inact,CI=201.06;
   const seg=n=>all?(n/all*CI).toFixed(1):0;
   const ring=`<div class="rg"><svg width="78" height="78" viewBox="0 0 78 78" role="img" aria-label="${paid} paid, ${notPaid} not paid, ${inact} inactive"><circle cx="39" cy="39" r="32" fill="none" stroke="${all?'#E24B4A':'rgba(255,255,255,.25)'}" stroke-width="7"/><circle cx="39" cy="39" r="32" fill="none" stroke="#EF9F27" stroke-width="7" stroke-dasharray="${seg(cust)} ${CI}" transform="rotate(-90 39 39)"/><circle cx="39" cy="39" r="32" fill="none" stroke="#5DCAA5" stroke-width="7" stroke-dasharray="${seg(paid)} ${CI}" transform="rotate(-90 39 39)"/></svg><div class="ct"><b>${paid}</b><span>of ${cust} paid</span></div></div>`;
   const lastTxt=s=>{if(!s)return'No entries';const t=s.slice(11,16);let h=Number(t.slice(0,2));const ap=h>=12?'pm':'am';h=h%12||12;return s.slice(8,10)+'.'+s.slice(5,7)+' · '+h+':'+t.slice(3,5)+' '+ap};
   const rows=trendData(sel);
-  const cur=rows.find(r=>r.dt===S.trWk)||rows[rows.length-1];
+  const cur=rows.find(r=>r.dt===S.trWk)||rows.find(r=>r.dt===vw)||rows[rows.length-1];
   // Slim district cards, pinned inside the top header so they stay on screen while the page scrolls.
   const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
     const isSel=sel===d.district_id,st=isSel?' sel':' dim';
     return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:14px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block;font-size:10px">${d.customers} customers · ${d.routes} routes</span>
     <span class="dpo">&#8377;${inr(d.outstanding)} <i>outstanding</i></span></button>`}).join('');
-  const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
-  const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
-    +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
+  const dbl=scope.filter(d=>d._dbl>0),od=odN,pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
+  const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d._dbl} possible ${d._dbl===1?'double':'doubles'} · ${esc(d.name)}${vw?' · wk '+fmtDate(vw).slice(0,5):''}</span><span>Check &rsaquo;</span></button>`).join('')
+    +(od?`<button class="al a" data-d="${esc((scope.find(d=>d._od)||scope[0]).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
   const show=S.trShow=S.trShow||{c:true,a:true,e:true};
   const chips=TR_KEYS.map(k=>`<button type="button" data-tr="${k[0]}" class="${show[k[0]]?'on':''}" style="${show[k[0]]?'background:'+k[2]:''}" aria-pressed="${show[k[0]]?'true':'false'}">${k[1]}</button>`).join('');
   const selIdx=Math.max(0,ds.findIndex(d=>d.district_id===sel)),dcol=DCOL[selIdx%DCOL.length];
@@ -1327,10 +1377,10 @@ function dashboardView(){
   ${ds.length?`<div class="dp">${cards}</div>`:''}</header>
   <main>
   ${ds.length?weeksCard(sel,scope[0]):''}
-  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="hlg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
+  <div class="hero"><div><div class="k">COLLECTED${vw?' · WEEK '+fmtDate(vw).slice(0,5):''} · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="hlg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
   ${ds.length?'':'<div class="empty">No active district. Open Districts to add one.</div>'}
   <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
-   <div class="trch">${chips}</div><p class="sub" style="margin:0 0 4px">Tap a chip to show or hide a line. Tap a week for its figures.</p>${trendSvg(rows)}<div class="sy" id="trtip" style="margin:6px 0 0;padding:7px 10px;border-radius:10px;font-size:12px;${rows.length>1?'':'display:none'}">${weekTip(cur)}</div></div>
+   <div class="trch">${chips}</div><p class="sub" style="margin:0 0 4px">Tap a chip to show or hide a line. Tap a week for its figures.</p>${trendSvg(rows,vw)}<div class="sy" id="trtip" style="margin:6px 0 0;padding:7px 10px;border-radius:10px;font-size:12px;${rows.length>1?'':'display:none'}">${weekTip(cur)}</div></div>
   ${alerts}
   <p style="margin:12px 2px 8px;font-size:15px;font-weight:600">Quick actions</p>
   <div class="qb">
@@ -1460,7 +1510,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator
   const a=await kvGet('auth'),d=await kvGet('data');
   if(d)S.data=d;
   if(a&&a.user){S.user=a.user;S.token=a.token}
-  await refreshQueue();rebuild();S.home=true;render();
+  await refreshQueue();rebuild();
+  let pl=null;try{pl=await kvGet('place')}catch(e){}
+  try{restorePlace(pl)}catch(e){S.home=true;S.hist=null}
+  render();
   if(S.token&&navigator.onLine)syncNow(false);
 })();
 </script>
