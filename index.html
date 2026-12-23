@@ -89,8 +89,8 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
 .fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
 .fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
-.hb5{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.hb5::-webkit-scrollbar{display:none}
-.hb5 button{flex:none;width:calc((100% - 6px)/4.35);font-size:10.5px;padding:7px 0;min-width:0}
+.hbar.hb5{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.hbar.hb5::-webkit-scrollbar{display:none}
+.hbar.hb5 button{flex:none;width:calc((100% - 6px)/4.35);font-size:10.5px;padding:7px 0;min-width:0}
 .hbw{position:fixed;bottom:8px;left:12px;right:12px;max-width:616px;margin:0 auto;z-index:6}
 .hbw .hbar{position:static;max-width:none;margin:0;left:auto;right:auto;bottom:auto}
 @keyframes sgl{0%,100%{box-shadow:0 1px 2px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.7);transform:scale(1)}50%{box-shadow:0 3px 8px rgba(24,95,165,.45),inset 0 1px 0 rgba(255,255,255,.9);transform:scale(1.12)}}
@@ -459,7 +459,7 @@ function scrollHints(){
   rows.forEach(el=>{
     const host=el.id==='hb5'?el.parentNode:el.parentNode;
     if(!host.querySelector('.sg')){
-      host.style.position=host.style.position||'relative';
+      if(getComputedStyle(host).position==='static')host.style.position='relative'; // never override a fixed footer wrapper
       host.insertAdjacentHTML('beforeend','<span class="sg l"><i>&lsaquo;</i></span><span class="sg r"><i>&rsaquo;</i></span>');
     }
     const L=host.querySelector('.sg.l'),R=host.querySelector('.sg.r');
