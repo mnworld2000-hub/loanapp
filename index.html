@@ -23,6 +23,9 @@ h1{font-size:17px;margin:0}
 main{padding:10px 12px;max-width:640px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
 .card.od{border-color:var(--bad);background:var(--badbg)}
+.card.dbl{border:2px solid var(--bad);background:var(--badbg)}
+.dblchip{display:inline-block;font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px;background:var(--bad);color:#fff;border:0;cursor:pointer;min-width:0;width:auto}
+.dblbar{margin:10px 12px 0;padding:10px 12px;border-radius:8px;background:var(--bad);color:#fff;font-size:14px;font-weight:600}
 .nm{font-weight:600;margin:0}
 button,input,select{font:inherit;color:var(--tx)}
 button{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px 12px;cursor:pointer}
@@ -74,6 +77,12 @@ table.m tr.band td{background:var(--bg);color:var(--mut);font-size:11px;padding:
 table.m tr.cl td{font-weight:600}
 table.m tr.sm td{color:var(--mut);font-size:11px}
 .wrapx{overflow-x:auto}
+.fsov{position:fixed;inset:0;z-index:30;background:var(--card);display:flex;flex-direction:column;color:var(--tx)}
+.fsov .fsh{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--bd);flex:0 0 auto}
+.fsov .wrapx{flex:1 1 auto;overflow:auto;-webkit-overflow-scrolling:touch}
+.fsov table.m th{position:sticky;top:0;z-index:2}
+.fsov table.m th:first-child{z-index:3}
+.fsov table.m{font-size:14px}
 .clo{display:flex;justify-content:space-between;align-items:baseline;padding:12px 14px;font-size:16px;font-weight:600}
 .nt{margin:0 12px 12px;border-radius:12px;padding:12px 14px}
 .nt .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -89,7 +98,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=18"></script>
+<script src="shared.js?v=20"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -296,11 +305,12 @@ function collectView(closed){
   const cards=list.map(l=>{
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
     const saved=l.entries.map(e=>`<span class="chip ${waiting.has(e.id)?'warn':'ok'}">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${waiting.has(e.id)?' waiting':''}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
-    const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ');
+    const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ')
+      +(dupGroups_(l.entries).length?` <button type="button" class="dblchip" data-dbl="${l.loan_id}">Possible double</button>`:'');
     const ph=l.phones&&l.phones[0];
     const greyBtn=(svg,label)=>`<button type="button" data-edit="${l.loan_id}" aria-label="${label} for ${esc(l.customer)}: add a phone number" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px dashed var(--bd);border-radius:8px;line-height:0;color:var(--mut);opacity:.55;background:none;min-width:0;width:auto">${svg}</button>`;
     const icons=ph?`<a href="tel:${esc(telNum(ph))}" aria-label="Call ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:8px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#1a5fa8"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg></a><a href="https://wa.me/${esc(waNum(ph))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#25D366"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg></a>`:greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg>`,'Call')+greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg>`,'WhatsApp');
-    return`<div class="card ${l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
+    return`<div class="card ${dupGroups_(l.entries).length?'dbl':l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
     <p class="sub" data-h="${l.loan_id}" style="cursor:pointer">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
     <span class="chip" style="margin-left:8px;white-space:nowrap">Bal ${inr(l.balance)}</span></div>
     ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
@@ -328,6 +338,25 @@ function bindCollect(closed){
   document.querySelectorAll('[data-rev]').forEach(a=>a.onclick=async e=>{e.preventDefault();
     if(!confirm('Undo this payment?'))return;
     await tryOp({type:'reverse',target_entry_id:a.dataset.rev},'Payment undone')});
+  document.querySelectorAll('[data-dbl]').forEach(b=>b.onclick=e=>{e.stopPropagation();doubleModal(b.dataset.dbl)});
+}
+/* Possible double: show both entries. Admin can undo one. Nothing changes by itself. */
+function doubleModal(loanId){
+  const l=S.snap.loans.find(x=>x.loan_id===loanId);if(!l)return;
+  const groups=dupGroups_(l.entries);if(!groups.length)return;
+  const wk=S.snap.weeks.find(w=>w.week_date===S.snap.week_date),open=wk&&wk.status!=='closed';
+  const waiting=qIds();
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet" style="border-top:4px solid var(--bad)"><h1 style="font-size:17px;color:var(--bad)">Same amount entered twice</h1>
+  <p class="sub">${esc(l.customer)} · week of ${fmtDate(S.snap.week_date)}</p>
+  ${groups.map(g=>`<p class="sub" style="margin:10px 0 2px"><b>${inr(g[0].amount)} on ${fmtDate(String(g[0].at).slice(0,10))}</b></p>`+g.map(e=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--bd)"><span>${e.mode==='upi'?'UPI':'Cash'}<br><span class="sub">${waiting.has(e.id)?'waiting to sync':'by '+esc(e.by||'')+(e.at?' · '+esc(String(e.at).slice(11,16)):'')}</span></span>${S.user.role==='admin'&&open?`<button class="sm" data-u="${esc(e.id)}">Undo</button>`:''}</div>`).join('')).join('')}
+  ${S.user.role==='admin'?'':'<p class="sub" style="margin-top:8px">Only admin can undo a payment.</p>'}
+  <button id="d_x" style="width:100%;margin-top:12px">It is correct, close</button></div>`;
+  document.body.appendChild(m);
+  $('#d_x').onclick=()=>m.remove();
+  m.querySelectorAll('[data-u]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('Undo this payment?'))return;
+    m.remove();await tryOp({type:'reverse',target_entry_id:b.dataset.u},'Payment undone')});
 }
 function loanFields(p,idp){
   return`<label>Loan amount (Adapu)</label><input id="${idp}p" inputmode="numeric" value="${p||''}">
@@ -399,7 +428,9 @@ function cashView(closed){
   const sw=`<div class="seg" id="cbm" style="margin:10px 12px 0">${[['cash','Cash'],['upi','UPI'],['total','Total']].map(m=>`<button data-cbm="${m[0]}" class="${S.cbMode===m[0]?'on':''}">${m[1]}</button>`).join('')}</div>`;
   const tabs=`<div class="cbt"><button data-cbr="all" class="${S.cbRoute==='all'?'on':''}">All routes</button>${cb.lines.map(l=>`<button data-cbr="${l.route_id}" class="${S.cbRoute===l.route_id?'on':''}">${esc(l.name)}</button>`).join('')}</div>`;
   const warn=pend?`<div class="card" style="margin:10px 12px 0;background:var(--warnbg);color:var(--warn)">Includes ${pend} entries that are not synced yet.</div>`:'';
-  return sw+tabs+warn+(S.cbRoute==='all'?cbAll(cb,closed):cbRoute(cb,closed));
+  const dn=S.snap.doubles||0;
+  const dbl=dn?`<div class="dblbar">${dn} possible ${dn===1?'double':'doubles'} this week. Check before closing.</div>`:'';
+  return sw+tabs+warn+dbl+(S.cbRoute==='all'?cbAll(cb,closed):cbRoute(cb,closed));
 }
 const g3=(a,c,d,cls,ind)=>`<div class="g3 ${cls||''}"><span ${ind?'style="padding-left:12px;color:var(--mut)"':''}>${a}</span><span class="cr">${c==null?'':inr(c)}</span><span class="dr">${d==null?'':inr(d)}</span></div>`;
 /* one route's figures for the chosen view */
@@ -427,6 +458,7 @@ function cbAll(cb,closed){
     ${band('Credit (in)')}${line('Opening','opening')}${line('Collection','collection','cr')}${line('Writing charge','charge','cr')}
     ${band('Debit (out)')}${line('Loans given','adapu','dr')}${line('Waived','waived','dr')}${line('Expense','expense','dr')}
     <tr class="cl"><td>${MODE_CLOSE[m]}</td>${cols.map(x=>`<td class="${x.all?'all':''}">${inr(x.v.closing)}</td>`).join('')}</tr></table>`;
+  S.fsTable=table;
   const dv=cb.diff;
   const tally=m==='upi'?`<div class="lg"><div class="sec">UPI check</div><div class="pad"><p class="sub" style="margin:0">UPI is checked against the bank statement, not the cash bag. Week UPI closing: ${inr(cb.all.upi_view.closing)}.</p></div></div>`:
   `<div class="lg"><div class="sec">Tally check · cash only</div><div class="pad">
@@ -436,7 +468,31 @@ function cbAll(cb,closed){
   ${closed?`<p class="sub">Closed by ${esc(cb.closed_by)} ${esc(cb.closed_at)}${cb.note?' · '+esc(cb.note):''}</p>`:`<label>Note (needed if not tallied)</label><input id="h_n" value="${esc(cb.note||'')}"><div class="row" style="margin-top:12px"><button id="h_sv" style="flex:1">Save figures</button><button class="pri" id="h_cl" style="flex:1">Close week</button></div>`}
   ${closed&&S.user.role==='admin'?'<div style="margin-top:12px"><button id="h_ro">Reopen week</button></div>':''}</div></div>`;
   return`<div class="lg">${ledger(all,'All routes · cash book',fmtDate(cb.week_date),MODE_CLOSE[m])}</div>
-  <div class="lg"><div class="sec">By route · swipe sideways</div><div class="wrapx">${table}</div></div>${tally}`;
+  <div class="lg"><div class="sec" style="display:flex;justify-content:space-between;align-items:center"><span>By route · swipe sideways</span><button type="button" id="cb_fs" class="sm">Full screen</button></div><div class="wrapx">${table}</div></div>${tally}`;
+}
+/* Full screen, landscape view of the All routes table only */
+function openCbFull(){
+  if($('#cbfs')||!S.fsTable)return;
+  const cb=S.snap.cashbook;
+  const el=document.createElement('div');el.id='cbfs';el.className='fsov';
+  el.innerHTML=`<div class="fsh"><b>All routes · ${fmtDate(cb.week_date)} · ${({cash:'Cash',upi:'UPI',total:'Total'})[S.cbMode]||'Total'}</b><button type="button" id="cbfs_x" class="sm">Close &times;</button></div><div class="wrapx">${S.fsTable.replace(/ data-cbr="[^"]*"/g,'').replace(/ style="cursor:pointer"/g,'')}</div>`;
+  document.body.appendChild(el);
+  try{history.pushState({k:navLast,fs:1},'')}catch(e){}
+  let gone=false,onPop,onFs;
+  const cleanup=()=>{if(gone)return;gone=true;el.remove();window.removeEventListener('popstate',onPop);document.removeEventListener('fullscreenchange',onFs);
+    try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}
+    try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}};
+  const closeIt=()=>{if(history.state&&history.state.fs)history.back();else cleanup()};
+  onPop=()=>cleanup();
+  onFs=()=>{if(!document.fullscreenElement)closeIt()};
+  window.addEventListener('popstate',onPop);
+  document.addEventListener('fullscreenchange',onFs);
+  $('#cbfs_x').onclick=closeIt;
+  // ask the phone for full screen and landscape; if it refuses, the table still fills the screen
+  try{
+    const p=el.requestFullscreen?el.requestFullscreen():null;
+    Promise.resolve(p).then(()=>{if(screen.orientation&&screen.orientation.lock)return screen.orientation.lock('landscape')}).catch(()=>{});
+  }catch(e){}
 }
 function noteHtml(closing,raw){
   const clean=String(raw==null?'':raw).replace(/[^0-9.]/g,'');
@@ -461,6 +517,7 @@ function cbRoute(cb,closed){
 function figs(){
   return{counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
 function bindCash(closed){
+  const fsb=$('#cb_fs');if(fsb)fsb.onclick=openCbFull;
   document.querySelectorAll('[data-cbm]').forEach(b=>b.onclick=()=>{S.cbMode=b.dataset.cbm;render()});
   document.querySelectorAll('[data-cbr]').forEach(b=>b.onclick=()=>{S.cbRoute=b.dataset.cbr;render()});
   const ob=document.querySelector('.cbt button.on');if(ob&&ob.scrollIntoView)try{ob.scrollIntoView({inline:'center',block:'nearest'})}catch(e){}
@@ -583,7 +640,8 @@ function historyView(closed){
   const lines=h.lines.map(x=>{
     const en=x.entries.map(e=>`<span class="chip">${e.mode==='upi'?'UPI':'Cash'}</span> <span class="sub">${waiting.has(e.id)?'waiting to sync':e.imported?'imported from Excel':'by '+esc(e.by)+(e.at?' · '+esc(e.at.slice(11,16)):'')}</span>${S.user.role==='admin'&&x.week_status==='open'&&!e.imported?` <a href="#" data-rev="${esc(e.id)}" style="color:var(--pri);font-size:12px">undo</a>`:''}`).join('<br>');
     const none=!x.entries.length&&!x.amount;
-    return`<div class="card"><div class="row"><div><p class="nm">${fmtDate(x.week_date)}</p><p class="sub">${none?'No payment · week missed':en||'&nbsp;'}${x.reversals?' · '+x.reversals+' undone':''}</p></div>
+    const dg=dupGroups_(x.entries).length;
+    return`<div class="card ${dg?'dbl':''}"><div class="row"><div><p class="nm">${fmtDate(x.week_date)}${dg?' <span class="dblchip" style="cursor:default">Possible double</span>':''}</p><p class="sub">${none?'No payment · week missed':en||'&nbsp;'}${x.reversals?' · '+x.reversals+' undone':''}</p></div>
     <div style="text-align:right"><b style="${none?'color:var(--mut)':''}">${inr(x.amount)}</b><p class="sub" style="margin:0">Balance ${inr(x.balance)}</p></div></div></div>`}).join('');
   return top+`<main><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">${met('Payable',inr(h.payable))}${met('Balance',inr(h.balance))}${met('Weekly',inr(h.weekly_amt))}${met('Paid so far',inr(h.paid))}</div>
   <p class="sub" style="margin:8px 2px">Loan given</p>${given}

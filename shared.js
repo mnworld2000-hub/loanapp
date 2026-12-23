@@ -99,6 +99,19 @@ function cashBook_(db, week, memo) {
   return cb;
 }
 
+/* Possible double entry: same amount, entered on the same day (cash or UPI), still not undone.
+   Only a hint. Nothing is changed or removed automatically. Excel-imported entries are skipped. */
+function dupGroups_(entries) {
+  const g = {};
+  (entries || []).forEach(function (e) {
+    const day = String(e.at || '').slice(0, 10);
+    if (!day || e.imported || String(e.id).indexOf('IMP-') === 0) return;
+    const k = round2_(e.amount) + '|' + day;
+    (g[k] = g[k] || []).push(e);
+  });
+  return Object.keys(g).map(function (k) { return g[k]; }).filter(function (a) { return a.length > 1; });
+}
+
 function snapshot_(db, week, user) {
   const lastWeek = db.weeks.length ? db.weeks[db.weeks.length - 1].week_date : '';
   const openWeek = db.weeks.filter(function (w) { return w.status !== 'closed'; })[0];
@@ -109,7 +122,7 @@ function snapshot_(db, week, user) {
     paidAll[p.loan_id] = (paidAll[p.loan_id] || 0) + p.amount;
     if (p.week_date === week) {
       paidWeek[p.loan_id] = (paidWeek[p.loan_id] || 0) + p.amount;
-      if (p.amount > 0 && !reversed[p.entry_id]) (weekEntries[p.loan_id] = weekEntries[p.loan_id] || []).push({ id: p.entry_id, amount: p.amount, mode: p.mode });
+      if (p.amount > 0 && !reversed[p.entry_id]) (weekEntries[p.loan_id] = weekEntries[p.loan_id] || []).push({ id: p.entry_id, amount: p.amount, mode: p.mode, by: p.entered_by, at: p.entered_at });
     }
   });
   const after = db.settings.overdue_after_weeks;
@@ -125,6 +138,7 @@ function snapshot_(db, week, user) {
     weeks: db.weeks.map(function (w) { return { week_date: w.week_date, status: w.status }; }),
     next_week: lastWeek ? addDays_(lastWeek, 7) : '',
     routes: routesFor_(db, week), loans: loans, cashbook: week ? cashBook_(db, week) : null,
+    doubles: Object.keys(weekEntries).reduce(function (n, id) { return n + dupGroups_(weekEntries[id]).length; }, 0),
     settings: db.settings
   };
 }
