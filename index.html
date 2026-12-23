@@ -417,11 +417,11 @@ function render(){
   </div></div>${dateStrip(sn,closed)}</header>
   <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):isUp?updatedView():moreView()}</main>
   <div class="hbw"><nav class="hbar hb5" id="hb5">
+   <button id="gohome" aria-label="Back to dashboard">${ic('home','#085041',20)}Home</button>
    <button data-t="collect" class="${S.tab==='collect'?'on bl':''}">${ic('collect','#185FA5',20)}Collect</button>
    <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',20)}Cash book</button>
    <button data-t="updated" class="${isUp?'on up':''}">${ic('clock','#854F0B',20)}Updated</button>
    <button data-t="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
-   <button id="gohome" aria-label="Back to dashboard">${ic('home','#085041',20)}Home</button>
   </nav></div>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
   a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
   const gh=$('#gohome');if(gh)gh.onclick=goHome;
