@@ -84,12 +84,23 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .hbar button.on.bl{background:#E6F1FB;color:#0C447C}
 .wkp{background:none;border:0;padding:0;font:inherit;color:#185FA5;text-decoration:underline;cursor:pointer;min-width:0}
 .sortb{width:42px;border:1.5px solid #185FA5;background:#E6F1FB;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
-.fpw{position:relative;margin-top:8px}.fpw:after{content:"\203A";position:absolute;right:0;top:0;bottom:0;width:34px;display:flex;align-items:center;justify-content:flex-end;color:var(--mut);font-size:18px;background:linear-gradient(90deg,transparent,var(--card) 70%);pointer-events:none}
+.fpw{position:relative;margin-top:8px}
 .fps{display:flex;gap:8px;overflow-x:auto;white-space:nowrap;padding-right:30px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.fps::-webkit-scrollbar{display:none}
 .fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
 .fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
 .fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
-.hb5{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}.hb5 button{font-size:10.5px;padding:7px 0;min-width:0}
+.hb5{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.hb5::-webkit-scrollbar{display:none}
+.hb5 button{flex:none;width:calc((100% - 6px)/4.35);font-size:10.5px;padding:7px 0;min-width:0}
+.hbw{position:fixed;bottom:8px;left:12px;right:12px;max-width:616px;margin:0 auto;z-index:6}
+.hbw .hbar{position:static;max-width:none;margin:0;left:auto;right:auto;bottom:auto}
+@keyframes sgl{0%,100%{box-shadow:0 1px 2px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.7);transform:scale(1)}50%{box-shadow:0 3px 8px rgba(24,95,165,.45),inset 0 1px 0 rgba(255,255,255,.9);transform:scale(1.12)}}
+.sg{position:absolute;top:0;bottom:0;width:44px;display:none;align-items:center;pointer-events:none;z-index:2}
+.sg.r{right:0;justify-content:flex-end;padding-right:6px;background:linear-gradient(90deg,transparent,var(--card) 70%)}
+.sg.l{left:0;justify-content:flex-start;padding-left:6px;background:linear-gradient(270deg,transparent,var(--card) 70%)}
+.sg.on{display:flex}
+.sg i{font-style:normal;width:24px;height:24px;border-radius:12px;background:linear-gradient(180deg,#fff,#dce8f5);color:#185FA5;font-size:17px;font-weight:600;line-height:1;display:flex;align-items:center;justify-content:center;animation:sgl 1.4s ease-in-out infinite}
+.hbw .sg.r{border-radius:0 18px 18px 0}.hbw .sg.l{border-radius:18px 0 0 18px}
+@media (prefers-reduced-motion:reduce){.sg i{animation:none}}
 .hbar button.on.up{background:#FAEEDA;color:#633806}
 .fp.pl{border-color:#993C1D;color:#712B13}.fp.px{border-color:#854F0B;color:#633806}.fp.pl.on{background:#993C1D;border-color:#993C1D;color:#fff}.fp.px.on{background:#854F0B;border-color:#854F0B;color:#fff}
 .uprow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:.5px solid var(--bd);font-size:12px}.uprow:last-child{border-bottom:0}
@@ -363,13 +374,13 @@ function render(){
    ${pend?`<span class="chip warn">${pend} waiting</span>`:''}${fail?`<span class="chip bad">${fail} rejected</span>`:''}
   </div></div></header>
   <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):isUp?updatedView():moreView()}</main>
-  <nav class="hbar hb5">
+  <div class="hbw"><nav class="hbar hb5" id="hb5">
    <button data-t="collect" class="${S.tab==='collect'?'on bl':''}">${ic('collect','#185FA5',20)}Collect</button>
    <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',20)}Cash book</button>
    <button data-t="updated" class="${isUp?'on up':''}">${ic('clock','#854F0B',20)}Updated</button>
    <button data-t="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
    <button id="gohome" aria-label="Back to dashboard">${ic('home','#085041',20)}Home</button>
-  </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
+  </nav></div>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
   a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
   const gh=$('#gohome');if(gh)gh.onclick=goHome;
   const wp=$('#wkpick');if(wp)wp.onclick=weekPicker;
@@ -378,6 +389,7 @@ function render(){
   if(isUp)bindUpdated();
   if(S.tab==='queue')bindQueue();
   if(S.tab==='more')bindMore();
+  scrollHints();
 }
 
 function loginView(expired){return`<div class="login"><h1 style="font-size:22px">Loan Collection</h1><p class="sub">${expired?'Sign in again to sync. Your waiting entries are kept.':'Sign in to continue'}</p>
@@ -440,6 +452,23 @@ function collectView(closed){
     <button class="pri" data-s="${l.loan_id}">Save</button></div>`}</div>`}).join('');
   const sum=list.reduce((t,l)=>t+l.paid_week,0);
   return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
+}
+/* Scroll hints: a raised, softly pulsing arrow at the edge of every sideways-scrolling row while there is more to see. */
+function scrollHints(){
+  const rows=[...document.querySelectorAll('.fps,#hb5')];
+  rows.forEach(el=>{
+    const host=el.id==='hb5'?el.parentNode:el.parentNode;
+    if(!host.querySelector('.sg')){
+      host.style.position=host.style.position||'relative';
+      host.insertAdjacentHTML('beforeend','<span class="sg l"><i>&lsaquo;</i></span><span class="sg r"><i>&rsaquo;</i></span>');
+    }
+    const L=host.querySelector('.sg.l'),R=host.querySelector('.sg.r');
+    const upd=()=>{const max=el.scrollWidth-el.clientWidth;L.classList.toggle('on',el.scrollLeft>4);R.classList.toggle('on',max>4&&el.scrollLeft<max-4)};
+    el.onscroll=upd;upd();setTimeout(upd,80);
+    // the screen you are on slides into view by itself
+    const cur=el.querySelector('button.on');
+    if(cur&&el.id==='hb5'){const x=cur.offsetLeft-(el.clientWidth-cur.offsetWidth)/2;el.scrollLeft=Math.max(0,x);upd()}
+  });
 }
 /* ---- Last updated: this week's collections, loans given and expenses of the selected district, newest first ---- */
 function updatedList(){
@@ -1299,7 +1328,9 @@ function bindDashboard(){
   if(S.hs==='maint'||S.hs==='cats'){bindMaint();return}
   document.querySelectorAll('.dc').forEach(b=>b.onclick=e=>{
     if(e.target.closest('[data-open]')){enterDist(b.dataset.d);return}
-    if(S.sel!==b.dataset.d){S.sel=b.dataset.d;S.trWk=null;render()}});
+    // First tap selects the district. A second tap on the selected card (a double tap, or any later tap) opens it.
+    if(S.sel!==b.dataset.d){S.sel=b.dataset.d;S.trWk=null;render();return}
+    enterDist(b.dataset.d)});
   document.querySelectorAll('.al[data-d]').forEach(b=>b.onclick=()=>{if(b.dataset.f)S.filter=b.dataset.f;enterDist(b.dataset.d,b.dataset.tab)});
   document.querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{const k=b.dataset.tr,sh=S.trShow=S.trShow||{c:true,a:true,e:true};
     const on=Object.keys(sh).filter(x=>sh[x]);if(sh[k]&&on.length===1){toast('Keep at least one line on');return}
