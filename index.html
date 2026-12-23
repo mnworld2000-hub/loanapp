@@ -197,6 +197,16 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 .nt.dn{background:var(--badbg);color:var(--bad)}.nt.dn .df{background:var(--bad);color:var(--card)}
 .nt.ok{background:var(--okbg);color:var(--ok)}.nt.ok .df{background:var(--ok);color:var(--card)}
 .nt.no{background:var(--bg);color:var(--mut)}
+.cbi{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--bd)}
+.cbi b{font-size:14px;flex:1}
+.cbi input{width:130px}
+.xbx{border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px 12px;background:#fff}
+.xbx select,.xbx input{width:100%;box-sizing:border-box;margin-top:6px}
+.xrm{float:right;border:0;background:none;color:var(--mut);font-size:18px;line-height:1;padding:0 4px}
+.xli{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd);font-size:14px}
+.xli small{display:block;color:var(--mut)}
+.xtg{font-size:11px;color:var(--mut);margin-left:6px}
+.xadd{margin:4px 12px 8px;width:calc(100% - 24px)}
 </style>
 </head>
 <body>
@@ -760,21 +770,38 @@ function noteHtml(closing,raw){
   const clean=String(raw==null?'':raw).replace(/[^0-9.]/g,'');
   if(clean==='')return['no','<div class="top"><span class="ti">Enter cash in hand</span></div><p>The difference with the closing balance appears here.</p>'];
   const d=Math.round((closing-(parseFloat(clean)||0))*100)/100;
-  if(Math.abs(d)<0.005)return['ok','<div class="top"><span class="ti">&#10003; Amounts match</span><span class="df">Difference: &#8377;0</span></div><p>Closing balance and cash in hand are the same.</p>'];
-  if(d>0)return['up',`<div class="top"><span class="ti">&uarr; Amount Increased!</span><span class="df">Difference: +&#8377;${inr(d)}</span></div><p>Closing balance is &#8377;${inr(d)} more than the cash amount.</p>`];
-  return['dn',`<div class="top"><span class="ti">&darr; Amount Decreased!</span><span class="df">Difference: -&#8377;${inr(-d)}</span></div><p>Closing balance is &#8377;${inr(-d)} less than the cash amount.</p>`];
+  if(Math.abs(d)<0.005)return['ok','<div class="top"><span class="ti">&#10003; Amounts match</span><span class="df">Difference: &#8377;0</span></div><p>Cash counted equals the book. All tallied.</p>'];
+  if(d>0)return['up',`<div class="top"><span class="ti">&uarr; Amount Increased!</span><span class="df">Difference: +&#8377;${inr(d)}</span></div><p>Book is &#8377;${inr(d)} more than the cash counted.</p>`];
+  return['dn',`<div class="top"><span class="ti">&darr; Amount Decreased!</span><span class="df">Difference: -&#8377;${inr(-d)}</span></div><p>Book is &#8377;${inr(-d)} less than the cash counted.</p>`];
+}
+function xrowsFor(){S.xr=S.xr||{};if(!S.xr[S.cbRoute]||!S.xr[S.cbRoute].length)S.xr[S.cbRoute]=[{c:'',a:'',n:''}];return S.xr[S.cbRoute]}
+function xrowsHtml(){
+  const cs=activeCats();
+  return xrowsFor().map((r,i)=>`<div class="xbx" data-xi="${i}">${xrowsFor().length>1?`<button type="button" class="xrm" data-xrm="${i}">&times;</button>`:''}
+  <select data-xc="${i}"><option value="">Choose expense</option>${cs.map(c=>`<option value="${esc(c.name)}"${r.c===c.name?' selected':''}>${esc(c.name)}</option>`).join('')}</select>
+  <input class="amt" data-xa="${i}" inputmode="numeric" placeholder="Amount" value="${esc(r.a)}">
+  ${r.c?`<input data-xn="${i}" placeholder="Description" value="${esc(r.n)}">`:''}</div>`).join('');
+}
+function xlistHtml(l){
+  const m=S.cbMode,wk=S.snap.week_date;
+  const rows=((S.db&&S.db.exp)||[]).filter(x=>x.week_date===wk&&x.route_id===l.route_id&&(m==='total'||(m==='upi')===(x.mode==='upi')));
+  if(!rows.length)return'<div class="pad"><p class="sub" style="margin:0">No expenses saved yet.</p></div>';
+  return rows.map(x=>`<div class="xli"><span>${esc(x.category||'Expense')}${m==='total'?`<span class="xtg">${x.mode==='upi'?'UPI':'Cash'}</span>`:''}${x.note?`<small>${esc(x.note)}</small>`:''}</span><b>${inr(x.amount)}</b></div>`).join('');
 }
 function cbRoute(cb,closed){
   const l=cb.lines.find(x=>x.route_id===S.cbRoute),m=S.cbMode,v=rview(l,m);
   const showCash=m!=='upi';
+  const first=cb.lines[0].route_id===l.route_id;
   const val=S.cashDraft&&S.cashDraft[S.cbRoute]!==undefined?S.cashDraft[S.cbRoute]:(l.cash_in_hand==null?'':l.cash_in_hand);
   const [cls,html]=noteHtml(l.cash.closing,val);
-  const xm=S.xmode||'cash';
-  return`<div class="lg">${ledger(v,esc(l.name)+' · cash book',fmtDate(cb.week_date),MODE_CLOSE[m]).replace('<div class="g3 h">',showCash?`<div class="pad" style="border-bottom:1px solid var(--bd)"><div class="row"><b style="font-size:14px">Cash in hand <span class="dr">*</span></b>${closed?`<span>${val===''?'':inr(val)}</span>`:`<input class="amt" id="rc_in" style="width:140px" inputmode="numeric" placeholder="Enter amount" value="${esc(val)}">`}</div></div><div class="g3 h">`:'<div class="g3 h">')}
+  const sb=cb.first_route_opening==null?'':cb.first_route_opening;
+  const box=(label,id,sid,value,star)=>`<div class="cbi"><b>${label}${star?' <span class="dr">*</span>':''}</b>${closed?`<span>${value===''?'':inr(value)}</span>`:`<input class="amt" id="${id}" inputmode="numeric" placeholder="Enter amount" value="${esc(value)}"><button class="pri" id="${sid}">Save</button>`}</div>`;
+  const boxes=(showCash&&first?box('Starting balance','sb_in','sb_save',sb,false):'')+(showCash?box('Cash in hand','rc_in','rc_save',val,true):'');
+  const tab=m==='upi'?'UPI':'cash';
+  return`<div class="lg">${ledger(v,esc(l.name)+' · cash book',fmtDate(cb.week_date),MODE_CLOSE[m]).replace('<div class="g3 h">',boxes+'<div class="g3 h">')}
   ${showCash?`<div class="nt ${cls}" id="rc_note">${html}</div>`:''}</div>
-  ${closed?'':`<div class="card">${showCash?'<button id="rc_save" class="pri" style="width:100%">Save cash in hand</button>':''}<b style="display:block;margin-top:${showCash?10:0}px">Add expense</b>${catChips()}<div class="row" style="margin-top:8px"><input id="x_a" class="amt" style="width:110px" inputmode="numeric" placeholder="Amount"><input id="x_n" placeholder="Note" style="flex:1"></div>
-  <label>Paid by</label><div class="seg" id="x_m"><button data-v="cash" class="${xm==='cash'?'on':''}">Cash</button><button data-v="upi" class="${xm==='upi'?'on':''}">UPI</button></div>
-  <button id="x_s" style="margin-top:8px;width:100%">Save expense</button></div>`}`;
+  <div class="lg"><div class="sec"><span>Expenses · ${esc(l.name)}</span><span>${m==='upi'?'UPI':m==='cash'?'Cash':'Total'}</span></div>${xlistHtml(l)}
+  ${closed?'':`${xrowsHtml()}<button type="button" class="xadd" id="x_add">+ Add expense</button><button type="button" class="pri xadd" id="x_s">Save expenses (${tab})</button>`}</div>`;
 }
 function figs(){
   return{counted_cash:$('#h_cc')&&$('#h_cc').value!==''?Number($('#h_cc').value):null,week_date:S.snap.week_date}}
@@ -789,11 +816,21 @@ function bindCash(closed){
     if(inp)inp.oninput=()=>{S.cashDraft=S.cashDraft||{};S.cashDraft[S.cbRoute]=inp.value;const[c,h]=noteHtml(l.cash.closing,inp.value);const n=$('#rc_note');n.className='nt '+c;n.innerHTML=h};
     const sv=$('#rc_save');if(sv)sv.onclick=async()=>{const v=$('#rc_in').value.replace(/[^0-9.]/g,'');if(v===''){toast('Enter the cash in hand');return}
       if(await tryOp({type:'routeCash',route_id:S.cbRoute,amount:Number(v)},'Cash in hand saved')){if(S.cashDraft)delete S.cashDraft[S.cbRoute];render()}};
-    document.querySelectorAll('#x_m button').forEach(b=>b.onclick=()=>{S.xmode=b.dataset.v;document.querySelectorAll('#x_m button').forEach(x=>x.classList.toggle('on',x===b))});
-    document.querySelectorAll('#x_c [data-cat]').forEach(b=>b.onclick=()=>{S.xcat=b.dataset.cat;document.querySelectorAll('#x_c [data-cat]').forEach(x=>x.classList.toggle('on',x===b))});
-    const xs=$('#x_s');if(xs)xs.onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
-      if(activeCats().length&&!S.xcat){toast('Choose a category');return}
-      if(await tryOp({type:'expense',route_id:S.cbRoute,amount:a,note:$('#x_n').value,mode:S.xmode==='upi'?'upi':'cash',category:S.xcat||''},'Expense saved'))S.xcat=null};
+    const sbs=$('#sb_save');if(sbs)sbs.onclick=async()=>{const v=$('#sb_in').value.replace(/[^0-9.]/g,'');if(v===''){toast('Enter the starting balance');return}
+      await tryOp({type:'weekSave',first_route_opening:Number(v),week_date:S.snap.week_date},'Starting balance saved')};
+    const rows=xrowsFor();
+    document.querySelectorAll('[data-xc]').forEach(e=>e.onchange=()=>{rows[+e.dataset.xc].c=e.value;render()});
+    document.querySelectorAll('[data-xa]').forEach(e=>e.oninput=()=>{rows[+e.dataset.xa].a=e.value});
+    document.querySelectorAll('[data-xn]').forEach(e=>e.oninput=()=>{rows[+e.dataset.xn].n=e.value});
+    document.querySelectorAll('[data-xrm]').forEach(e=>e.onclick=()=>{rows.splice(+e.dataset.xrm,1);render()});
+    const xa=$('#x_add');if(xa)xa.onclick=()=>{rows.push({c:'',a:'',n:''});render()};
+    const xs=$('#x_s');if(xs)xs.onclick=async()=>{
+      const todo=rows.filter(r=>r.c||r.a!=='');
+      if(!todo.length){toast('Choose an expense and enter an amount');return}
+      for(const r of todo){if(!r.c){toast('Choose the expense');return}if(!(Number(r.a)>0)){toast('Enter an amount for '+r.c);return}}
+      const mode=S.cbMode==='upi'?'upi':'cash';let ok=0;
+      for(const r of todo){if(await tryOp({type:'expense',route_id:S.cbRoute,amount:Number(r.a),note:r.n||'',mode,category:r.c},'Saved'))ok++;else break}
+      if(ok===todo.length){S.xr[S.cbRoute]=[];toast(ok+' expense'+(ok>1?'s':'')+' saved');render()}else{S.xr[S.cbRoute]=todo.slice(ok);render()}};
     return}
   if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;await tryOp({type:'weekReopen',week_date:S.snap.week_date},'Week reopened')};return}
   if(!$('#h_sv'))return;
