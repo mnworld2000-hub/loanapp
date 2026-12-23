@@ -141,7 +141,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=25"></script>
+<script src="shared.js?v=27"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -173,10 +173,20 @@ const kvSet=(k,v)=>tx('kv','readwrite',s=>s.put(v,k));
    S.db    = S.data with S.queue applied (what every screen shows) */
 const S={localErr:{},user:null,token:null,data:null,db:null,snap:null,weekSel:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,again:0,online:navigator.onLine,toast:'',draft:{},hist:null,home:true,hs:null,dist:null,dash:[]};
 
+const apiTimeout=()=>window.API_TIMEOUT_MS||30000;
 async function api(action,body){
   if(!window.APP_CONFIG.API_URL)throw new Error('API address is not set in config.js');
-  const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token,district_id:S.dist||'D1'},body||{}))});
-  const j=await r.json();
+  const ac=typeof AbortController!=='undefined'?new AbortController():null;
+  const tm=setTimeout(()=>{if(ac)ac.abort()},apiTimeout());
+  let j;
+  try{
+    const r=await Promise.race([
+      fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token,district_id:S.dist||'D1'},body||{})),signal:ac?ac.signal:undefined}),
+      new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),apiTimeout()+1000))]);
+    j=await r.json();
+  }catch(e){
+    throw new Error(e&&(e.name==='AbortError'||e.message==='timeout')?'The server did not answer. Check your signal and try again. Your entries are safe on this phone.':(e&&e.message)||'Could not reach the server');
+  }finally{clearTimeout(tm)}
   if(j.error==='auth'){S.token=null;await kvSet('auth',null);render();throw new Error('Signed out. Sign in again. Your waiting entries are kept.')}
   if(!j.ok)throw new Error(j.error||'Request failed');
   return j;
@@ -216,7 +226,7 @@ async function syncNow(manual){
   if(S.busy){S.again++;return}
   await refreshQueue();
   const ops=S.queue.filter(o=>!o.failed);
-  S.busy=true;if(manual)render();
+  S.busy=true;S.lastErr='';if(manual||(S.tab==='queue'&&!S.home))render();
   let ok=false,changed=false,bad=0;
   try{
     const before=S.sig||sigOf(S.data);
@@ -234,14 +244,16 @@ async function syncNow(manual){
       S.data=j.data;await kvSet('data',S.data);ok=true;lastSync=lastFull=Date.now();
       bad=(await qAll()).filter(o=>o.failed).length;
     }
-  }catch(e){ if(manual)toast(e.message||'Could not reach the server') }
+  }catch(e){ S.lastErr=e.message||'Could not reach the server'; if(manual)toast(S.lastErr) }
   S.busy=false;
+  if(!ok&&!manual&&S.tab==='queue'&&!S.home)render();
   if(ok&&(changed||ops.length||manual)){await refreshQueue();rebuild()}
   if(ok&&(manual||bad))toast(bad?bad+' entries were rejected. Check the Queue.':(ops.length?'Synced '+ops.length+' entries':'Up to date'));
   else if(manual||(ok&&(changed||ops.length))){ if(typing()&&!manual)S.stale=true; else render() }
   if(ok&&S.again>0&&S.queue.some(o=>!o.failed)){S.again=0;scheduleSync(SYNC_AFTER_SAVE)}else S.again=0;
 }
 setInterval(()=>{if(!document.hidden&&navigator.onLine&&S.token&&!S.busy)syncNow(false)},SYNC_EVERY);
+setInterval(()=>{if(!document.hidden&&S.tab==='queue'&&!S.home&&!S.hist&&!typing()){refreshQueue().then(()=>{rebuild();render()})}},4000);
 function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast='';render()},3200)}
 
 /* ============ auth ============ */
@@ -648,8 +660,9 @@ function queuePage(){
   const wait=S.queue.filter(o=>!o.failed),rej=S.queue.filter(o=>o.failed);
   const ls=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
   const chips=(wait.length?`<span class="chip warn">${wait.length} waiting</span>`:'')+(rej.length?` <span class="chip bad">${rej.length} rejected</span>`:'');
-  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="qback">&larr; Back</button><div><h1>Queue</h1><p class="sub">All districts · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div><div>${chips}</div></div></header>`;
-  const syncBtn=`<button class="pri" id="sy" ${S.queue.length?'style="width:100%"':'style="margin-top:12px;padding:8px 22px"'}>${S.busy?'Syncing…':'Sync all districts'}</button>`;
+  const qicon=`<span style="width:42px;height:42px;border-radius:13px;background:#EAF3DE;display:flex;align-items:center;justify-content:center;flex:none"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#3B6D11" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/><circle cx="12" cy="12" r="2.2" fill="#EF9F27" stroke="#EF9F27"/></svg></span>`;
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${qicon}<div><h1>Queue</h1><p class="sub">All districts · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div><div>${chips}</div></div></header>`;
+  const syncBtn=`<button class="pri" id="sy" ${S.queue.length?'style="width:100%"':'style="margin-top:12px;padding:8px 22px"'}>${S.busy?'Syncing…':'Sync all districts'}</button>${S.lastErr&&!S.busy?`<p class="sub" style="color:var(--bad);text-align:center;margin:6px 0 0">${esc(S.lastErr)}</p>`:''}`;
   let body;
   if(!S.queue.length)body=`<div style="text-align:center;padding:26px 12px"><div style="width:46px;height:46px;border-radius:23px;background:#E1F5EE;color:#0F6E56;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:22px">&#10003;</div><b>Nothing waiting</b><p class="sub">Everything is synced${ls?' · '+esc(ls):''}</p>${syncBtn}</div>`;
   else body=syncBtn+`<p class="sub" style="text-align:center;margin:4px 0 12px">${ls?'Last synced '+esc(ls):'Not synced yet'}</p>`
@@ -660,7 +673,6 @@ function queuePage(){
 function queueView(){return queuePage()}
 function bindQueue(){
   const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
-  const bk=$('#qback');if(bk)bk.onclick=()=>history.back();
   const hm=$('#qhome');if(hm)hm.onclick=goHome;
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this entry? It will not be saved.'))return;await qDel(b.dataset.d);await refreshQueue();rebuild();render()});
   document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=async()=>{const o=S.queue.find(x=>x.entry_id===b.dataset.retry);if(!o)return;delete o.failed;await qPut(o);await refreshQueue();rebuild();render();syncNow(true)});
