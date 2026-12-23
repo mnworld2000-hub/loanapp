@@ -81,6 +81,14 @@ input.amt{text-align:right}
 .seg button.in{color:#A32D2D;border-color:#E24B4A}.seg button.in.on{background:#E24B4A;color:#fff}
 .instrip{margin-top:10px;padding:8px 12px;border-radius:10px;background:#FCEBEB;border:1px solid #E24B4A;color:#A32D2D;font-size:13px;font-weight:600}
 button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
+.hbar button.on.bl{background:#E6F1FB;color:#0C447C}
+.wkp{background:none;border:0;padding:0;font:inherit;color:#185FA5;text-decoration:underline;cursor:pointer;min-width:0}
+.sortb{width:42px;border:1.5px solid #185FA5;background:#E6F1FB;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+.fpw{position:relative;margin-top:8px}.fpw:after{content:"\203A";position:absolute;right:0;top:0;bottom:0;width:34px;display:flex;align-items:center;justify-content:flex-end;color:var(--mut);font-size:18px;background:linear-gradient(90deg,transparent,var(--card) 70%);pointer-events:none}
+.fps{display:flex;gap:8px;overflow-x:auto;white-space:nowrap;padding-right:30px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.fps::-webkit-scrollbar{display:none}
+.fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
+.fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
+.fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
 .qb button{border-top-width:4px}
 .qb button .dn{font-size:11px;font-weight:600;margin:0}
 .dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
@@ -337,23 +345,25 @@ function render(){
   if(S.tab==='more'&&S.sub==='start'&&!S.hist){a.innerHTML=startWeekPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindStartWeek();return}
   if(S.tab==='more'&&S.sub==='excel'&&!S.hist){a.innerHTML=excelPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindExcel();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
+  const isCash=S.tab==='cash';
+  const tile=isCash?`<span style="width:42px;height:42px;border-radius:13px;background:#E1F5EE;display:flex;align-items:center;justify-content:center;flex:none">${ic('cash','#0F6E56',26)}</span>`:`<span style="width:42px;height:42px;border-radius:13px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex:none">${ic('collect','#185FA5',26)}</span>`;
   a.innerHTML=`
-  <header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="gohome" aria-label="Back to dashboard">&larr; Home</button><div style="min-width:0"><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')} · ${esc(sn.district||'')}</h1>
-  <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div></div>
+  <header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${tile}<div style="min-width:0"><h1>${esc(isCash?'Cash book':S.tab==='more'?'More':'Collection')}</h1>
+  <p class="sub">${esc(sn.district||'')} · <button type="button" id="wkpick" class="wkp" aria-label="Change week">Week ${fmtDate(sn.week_date)||'not started'} &#9662;</button> · ${esc(S.user.name)}</p></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
    ${S.online?'':'<span class="chip warn">Offline</span>'}
    ${closed?'<span class="chip ok">Closed</span>':'<span class="chip warn">Open</span>'}
    ${pend?`<span class="chip warn">${pend} waiting</span>`:''}${fail?`<span class="chip bad">${fail} rejected</span>`:''}
   </div></div></header>
-  <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):S.tab==='queue'?queueView():moreView()}</main>
-  <nav class="tabs">
-   <button data-t="collect" class="${S.tab==='collect'?'on':''}">${ic('collect','#185FA5',22)}Collect</button>
-   <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',22)}Cash book</button>
-   <button data-t="queue" class="${S.tab==='queue'?'on':''}">${ic('sync','#3B6D11',22)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
-   <button data-t="more" class="${S.tab==='more'?'on':''}">${ic('more','#534AB7',22)}More</button>
+  <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):moreView()}</main>
+  <nav class="hbar">
+   <button data-t="collect" class="${S.tab==='collect'?'on bl':''}">${ic('collect','#185FA5',20)}Collect</button>
+   <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',20)}Cash book</button>
+   <button id="gohome" aria-label="Back to dashboard">${ic('home','#085041',20)}Home</button>
   </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
   a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
   const gh=$('#gohome');if(gh)gh.onclick=goHome;
+  const wp=$('#wkpick');if(wp)wp.onclick=weekPicker;
   if(S.tab==='collect')bindCollect(closed);
   if(S.tab==='cash')bindCash(closed);
   if(S.tab==='queue')bindQueue();
@@ -376,17 +386,31 @@ function bindLogin(){
 function collectView(closed){
   const sn=S.snap;if(!sn.routes.length)return'<div class="empty">No routes yet.</div>';
   if(!S.route||!sn.routes.some(r=>r.route_id===S.route))S.route=sn.routes[0].route_id;
+  const inRoute=sn.loans.filter(l=>l.route_id===S.route);
+  const paidC=l=>!l.inactive&&l.entries.some(e=>e.mode!=='upi'),paidU=l=>!l.inactive&&l.entries.some(e=>e.mode==='upi');
+  const FIL=[['all','All',inRoute.length,''],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
+  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} ${f[2]}</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
+  const SORTS=[['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first'],['route','Route order (as in Excel)']];
+  const sortKey=S.sort||'name';
   const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
-  <input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="margin-top:8px">
-  <div class="seg" style="margin-top:8px">${[['all','All'],['od','Overdue'],['np','Not paid'],['in','Inactive ('+sn.loans.filter(l=>l.route_id===S.route&&l.inactive).length+')']].map(f=>`<button data-f="${f[0]}" class="${f[0]==='in'?'in ':''}${S.filter===f[0]?'on':''}">${f[1]}</button>`).join('')}</div></div>`;
-  let list=sn.loans.filter(l=>l.route_id===S.route);
+  <div class="row" style="margin-top:8px;align-items:stretch"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1"><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button></div>
+  <div class="fpw"><div class="fps">${fpills}</div></div>
+  <p class="sub" style="margin:6px 0 0;color:#185FA5">Sorted by: ${esc((SORTS.find(x=>x[0]===sortKey)||SORTS[0])[1])}</p></div>`;
+  let list=inRoute.slice();
   const total=list.length;
   const q=S.q.toLowerCase();
   if(q)list=list.filter(l=>(l.customer+' '+l.agent).toLowerCase().includes(q));
   if(S.filter==='od')list=list.filter(l=>l.overdue);
-  if(S.filter==='np')list=list.filter(l=>!l.paid_week&&!l.inactive);
+  if(S.filter==='pc')list=list.filter(paidC);
+  if(S.filter==='pu')list=list.filter(paidU);
+  if(S.filter==='np')list=list.filter(l=>!l.inactive&&!l.entries.length);
   if(S.filter==='in')list=list.filter(l=>l.inactive);
+  const byName=(x,y)=>String(x.customer).localeCompare(String(y.customer),'en',{sensitivity:'base'});
+  if(sortKey==='name')list.sort(byName);
+  else if(sortKey==='bal')list.sort((x,y)=>y.balance-x.balance||byName(x,y));
+  else if(sortKey==='wk')list.sort((x,y)=>y.weekly_amt-x.weekly_amt||byName(x,y));
+  else if(sortKey==='np'){const r=l=>l.inactive?2:l.entries.length?1:0;list.sort((x,y)=>r(x)-r(y)||byName(x,y))}
   const waiting=qIds();
   const cards=list.map(l=>{
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
@@ -406,12 +430,35 @@ function collectView(closed){
   const sum=list.reduce((t,l)=>t+l.paid_week,0);
   return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
 }
+/* sort menu and week picker (Collect and Cash book screens) */
+function sortMenu(){
+  const SORTS=[['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first'],['route','Route order (as in Excel)']];
+  const cur=S.sort||'name';
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">Sort customers</h1>${SORTS.map(o=>`<button data-so="${o[0]}" style="width:100%;margin-top:8px;text-align:left;display:flex;justify-content:space-between;padding:12px;${cur===o[0]?'background:#E6F1FB;border-color:#185FA5;color:#0C447C;font-weight:600':''}"><span>${o[1]}</span><span>${cur===o[0]?'&#10003;':''}</span></button>`).join('')}<button id="so_x" style="width:100%;margin-top:12px">Cancel</button></div>`;
+  document.body.appendChild(m);
+  m.onclick=e=>{if(e.target===m)m.remove()};
+  $('#so_x').onclick=()=>m.remove();
+  m.querySelectorAll('[data-so]').forEach(b=>b.onclick=()=>{S.sort=b.dataset.so;m.remove();render()});
+}
+function weekPicker(){
+  const sn=S.snap,last=sn.weeks[sn.weeks.length-1],canNew=!last||last.status==='closed';
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">Show week</h1>${sn.weeks.slice().reverse().map(w=>`<button data-wk="${w.week_date}" style="width:100%;margin-top:8px;text-align:left;display:flex;justify-content:space-between;padding:12px;${w.week_date===sn.week_date?'background:#E6F1FB;border-color:#185FA5;color:#0C447C;font-weight:600':''}"><span>${fmtDate(w.week_date)}</span><span>${w.status==='closed'?'Closed':'Open'}${w.week_date===sn.week_date?' &#10003;':''}</span></button>`).join('')||'<p class="sub">No weeks yet.</p>'}
+  ${canNew?'<button class="pri" id="wp_new" style="width:100%;margin-top:12px">Start next week</button>':''}<button id="wp_x" style="width:100%;margin-top:8px">Cancel</button></div>`;
+  document.body.appendChild(m);
+  m.onclick=e=>{if(e.target===m)m.remove()};
+  $('#wp_x').onclick=()=>m.remove();
+  m.querySelectorAll('[data-wk]').forEach(b=>b.onclick=()=>{S.weekSel=b.dataset.wk;m.remove();rebuild();render()});
+  const nw=$('#wp_new');if(nw)nw.onclick=()=>{m.remove();S.tab='more';S.sub='start';render();window.scrollTo(0,0)};
+}
 function bindCollect(closed){
   $('#rt').onchange=e=>{S.route=e.target.value;render()};
   $('#q').oninput=e=>{S.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)};
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=e=>{e.stopPropagation();editModal(b.dataset.edit,true)});
   $('#newloan').onclick=()=>newLoanModal();
+  const sb=$('#sortbtn');if(sb)sb.onclick=sortMenu;
   document.querySelectorAll('[data-h]').forEach(d=>d.onclick=()=>openHistory(d.dataset.h));
   document.querySelectorAll('[data-a]').forEach(i=>i.oninput=()=>{(S.draft[i.dataset.a]=S.draft[i.dataset.a]||{mode:'cash'}).amt=i.value});
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const[id,m]=b.dataset.m.split(':');(S.draft[id]=S.draft[id]||{amt:''}).mode=m;render()});
@@ -1082,6 +1129,7 @@ const ICONS={
  excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
  report:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ sort:'<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>'
