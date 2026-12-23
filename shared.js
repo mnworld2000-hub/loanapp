@@ -10,6 +10,7 @@ function weeksElapsed_(week, start) {
 
 /* ---- districts: every route, week and route order belongs to a district. Old rows without one are District 1 (D1). ---- */
 function isOn_(v) { return String(v == null ? '' : v).toLowerCase() !== 'false'; }
+function isInactive_(l) { return String(l && l.inactive == null ? '' : l.inactive).toLowerCase() === 'true'; }
 function distOf_(x) { return (x && x.district_id) ? x.district_id : 'D1'; }
 function routeOf_(db, rid) { return db.routes.filter(function (r) { return r.route_id === rid; })[0]; }
 function routeDist_(db, rid) { const r = routeOf_(db, rid); return r ? distOf_(r) : ''; }
@@ -166,7 +167,8 @@ function snapshot_(db, week, user, did) {
     const bal = round2_(l.payable - (paidAll[l.loan_id] || 0));
     const el = weeksElapsed_(week || lastWeek, l.start_date);
     return { loan_id: l.loan_id, route_id: l.route_id, customer: l.customer, agent: l.agent, phones: phonesOf_(l), weekly_amt: l.weekly_amt,
-             balance: bal, elapsed: el, overdue: el !== null && el > after && el < 99 && bal !== 0,
+             balance: bal, elapsed: el, inactive: isInactive_(l), inactive_by: l.inactive_by || '', inactive_at: l.inactive_at || '',
+             overdue: !isInactive_(l) && el !== null && el > after && el < 99 && bal !== 0,
              paid_week: paidWeek[l.loan_id] || 0, entries: weekEntries[l.loan_id] || [] };
   });
   return {
@@ -186,10 +188,23 @@ function dashboard_(db, user) {
   return ds.filter(function (d) { return isOn_(d.active); }).map(function (d) {
     const sn = snapshot_(db, null, user, d.district_id);
     const cb = sn.cashbook, wk = sn.weeks.filter(function (w) { return w.week_date === sn.week_date; })[0];
+    const act = sn.loans.filter(function (l) { return !l.inactive; });
+    const dRoutes = {};
+    sn.routes.forEach(function (r) { dRoutes[r.route_id] = 1; });
+    // Last entry: the newest payment, loan given or expense on this district's routes.
+    const loanRt = {};
+    db.loans.forEach(function (l) { loanRt[l.loan_id] = l.route_id; });
+    let last = '';
+    const seen = function (rid, at) { if (dRoutes[rid] && at && String(at) > last) last = String(at); };
+    db.payments.forEach(function (p) { seen(loanRt[p.loan_id], p.entered_at); });
+    db.dis.forEach(function (x) { seen(loanRt[x.loan_id], x.entered_at); });
+    db.exp.forEach(function (x) { seen(x.route_id, x.entered_at); });
     return { district_id: d.district_id, name: d.name, routes: sn.routes.length, week_date: sn.week_date, status: wk ? wk.status : '',
              collected: cb ? cb.totals.collection : 0, upi: cb ? cb.totals.upi : 0, closing: cb ? cb.total_closing : 0,
-             customers: sn.loans.length, paid: sn.loans.filter(function (l) { return l.paid_week > 0; }).length,
-             overdue: sn.loans.filter(function (l) { return l.overdue; }).length, doubles: sn.doubles };
+             customers: sn.loans.length, active: act.length, inactive: sn.loans.length - act.length,
+             paid: act.filter(function (l) { return l.paid_week > 0; }).length,
+             outstanding: round2_(sum_(sn.loans, function (l) { return l.balance > 0 ? l.balance : 0; })), last_entry: last,
+             overdue: act.filter(function (l) { return l.overdue; }).length, doubles: sn.doubles };
   });
 }
 
@@ -229,6 +244,7 @@ function loanHistory_(db, loanId) {
     suggest_principal: dis.length ? dis[0].adapu : Math.round(l.payable / (1 + db.settings.loan_interest)),
     start_date: l.start_date, weekly_amt: l.weekly_amt, payable: l.payable,
     paid: round2_(paid), balance: round2_(l.payable - paid), status: l.status,
+    inactive: isInactive_(l), inactive_by: l.inactive_by || '', inactive_at: l.inactive_at || '',
     elapsed: weeksElapsed_(lastWeek, l.start_date),
     given: dis.map(function (x) { return { week_date: x.week_date, adapu: x.adapu, waived: x.waived, charge: round2_(chargeOf_(x, db.settings.charge_pct)) }; }),
     lines: lines
@@ -382,6 +398,15 @@ function applyOp_(db, op, user, at) {
       vals.phone2 = ph.slice(1).join(',');
     }
     if (!Object.keys(vals).length) throw new Error('Nothing to change');
+    Object.assign(l, vals);
+    fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
+
+  } else if (type === 'loanInactive') {
+    // Marked by hand, by admin or staff. Only the flag changes: loan, balance, payments and the cash book stay as they are.
+    const l = loanOf(op.loan_id);
+    if (!l) throw new Error('Loan not found');
+    const on = op.inactive === true || op.inactive === 'true';
+    const vals = on ? { inactive: 'TRUE', inactive_by: user.user_id, inactive_at: at } : { inactive: '', inactive_by: '', inactive_at: '' };
     Object.assign(l, vals);
     fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
 

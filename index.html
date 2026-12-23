@@ -63,6 +63,19 @@ input.amt{text-align:right}
 .dd button.dc.sel .pb{background:rgba(255,255,255,.3)}.dd button.dc.sel .pb i{background:#fff!important}
 .dd button.dc.sel .chip{background:#fff;color:#0C447C;border-color:transparent;font-size:12px;padding:3px 10px}
 .dd button.dc.dim{opacity:.7;border-width:1px}
+.dd button.dc{position:relative;padding-top:16px}
+.dc .stag{position:absolute;top:-10px;left:12px;font-size:11px;font-weight:600;background:#fff;padding:3px 10px;border-radius:10px;border:1.5px solid}
+.dc .os{font-size:10px;letter-spacing:.4px;margin-top:10px;display:block}.dc .ov{font-size:20px;font-weight:600;display:block}
+.dc .kv{margin-top:8px;border-top:.5px solid var(--bd);padding-top:6px;font-size:11px;line-height:1.7}.dc .kv div{display:flex;justify-content:space-between;gap:6px}.dc .kv b{font-weight:600;text-align:right}
+.dd button.dc.sel .kv{border-top-color:rgba(255,255,255,.3)}
+.hero .lg{margin-top:8px;font-size:11px;display:flex;gap:10px;flex-wrap:wrap}.hero .lg span{display:flex;align-items:center;gap:4px}.hero .lg i{width:8px;height:8px;border-radius:4px;display:inline-block}
+.hero .rg{position:relative;width:78px;height:78px;flex:none}.hero .rg .ct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.hero .rg b{font-size:19px;line-height:1}.hero .rg span{font-size:10px;color:#9FE1CB;margin-top:2px}
+.card.inact{border:2px solid #E24B4A;background:#FCEBEB}
+.itag{display:inline-block;font-size:11px;font-weight:600;background:#E24B4A;color:#fff;padding:2px 8px;border-radius:8px;margin-left:6px;vertical-align:middle}
+.seg button.in{color:#A32D2D;border-color:#E24B4A}.seg button.in.on{background:#E24B4A;color:#fff}
+.instrip{margin-top:10px;padding:8px 12px;border-radius:10px;background:#FCEBEB;border:1px solid #E24B4A;color:#A32D2D;font-size:13px;font-weight:600}
+button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .qb button{border-top-width:4px}
 .qb button .dn{font-size:11px;font-weight:600;margin:0}
 .dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
@@ -141,7 +154,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=27"></script>
+<script src="shared.js?v=28"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -315,6 +328,7 @@ function render(){
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
   if(S.home){a.innerHTML=dashboardView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindDashboard();return}
   if(S.tab==='queue'){a.innerHTML=queuePage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindQueue();return}
+  if(S.tab==='more'&&S.sub==='order'&&!S.hist){a.innerHTML=orderPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindOrder();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
   <header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="gohome" aria-label="Back to dashboard">&larr; Home</button><div style="min-width:0"><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')} · ${esc(sn.district||'')}</h1>
@@ -358,13 +372,14 @@ function collectView(closed){
   const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
   <input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="margin-top:8px">
-  <div class="seg" style="margin-top:8px">${[['all','All'],['od','Overdue'],['np','Not paid']].map(f=>`<button data-f="${f[0]}" class="${S.filter===f[0]?'on':''}">${f[1]}</button>`).join('')}</div></div>`;
+  <div class="seg" style="margin-top:8px">${[['all','All'],['od','Overdue'],['np','Not paid'],['in','Inactive ('+sn.loans.filter(l=>l.route_id===S.route&&l.inactive).length+')']].map(f=>`<button data-f="${f[0]}" class="${f[0]==='in'?'in ':''}${S.filter===f[0]?'on':''}">${f[1]}</button>`).join('')}</div></div>`;
   let list=sn.loans.filter(l=>l.route_id===S.route);
   const total=list.length;
   const q=S.q.toLowerCase();
   if(q)list=list.filter(l=>(l.customer+' '+l.agent).toLowerCase().includes(q));
   if(S.filter==='od')list=list.filter(l=>l.overdue);
-  if(S.filter==='np')list=list.filter(l=>!l.paid_week);
+  if(S.filter==='np')list=list.filter(l=>!l.paid_week&&!l.inactive);
+  if(S.filter==='in')list=list.filter(l=>l.inactive);
   const waiting=qIds();
   const cards=list.map(l=>{
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
@@ -374,7 +389,7 @@ function collectView(closed){
     const ph=l.phones&&l.phones[0];
     const greyBtn=(svg,label)=>`<button type="button" data-edit="${l.loan_id}" aria-label="${label} for ${esc(l.customer)}: add a phone number" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px dashed var(--bd);border-radius:8px;line-height:0;color:var(--mut);opacity:.55;background:none;min-width:0;width:auto">${svg}</button>`;
     const icons=ph?`<a href="tel:${esc(telNum(ph))}" aria-label="Call ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:8px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#1a5fa8"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg></a><a href="https://wa.me/${esc(waNum(ph))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#25D366"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg></a>`:greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg>`,'Call')+greyBtn(`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg>`,'WhatsApp');
-    return`<div class="card ${dupGroups_(l.entries).length?'dbl':l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
+    return`<div class="card ${dupGroups_(l.entries).length?'dbl':l.inactive?'inact':l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)}${l.inactive?'<span class="itag">Inactive</span>':''} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
     <p class="sub" data-h="${l.loan_id}" style="cursor:pointer">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
     <span class="chip" style="margin-left:8px;white-space:nowrap">Bal ${inr(l.balance)}</span></div>
     ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
@@ -623,6 +638,7 @@ function opLabel(o){
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];
     case 'loanEdit':return['Edit details · '+(o.customer||nm(o.loan_id)),''];
+    case 'loanInactive':return[(o.inactive?'Mark inactive':'Mark active')+' · '+nm(o.loan_id),''];
     case 'routeOrder':return['Route order',(o.order||[]).map(id=>((S.db&&S.db.routes.find(r=>r.route_id===id)||{}).name||id)).join(' > ')];
     case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
     case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
@@ -693,7 +709,13 @@ function moreView(){
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
 function subHeader(title,note){return`<div class="row" style="margin-bottom:8px"><button class="sm" id="subback">&larr; Back</button></div>${note?`<p class="sub" style="margin:0 2px 10px">${note}</p>`:''}`}
-function orderScreen(){return subHeader('Route order','Drag the order with the arrows, check the opening and closing of each route, then save.')+orderCard()}
+function orderScreen(){return orderPage()}
+function orderPage(){
+  const sn=S.snap;
+  const oicon=`<span style="width:42px;height:42px;border-radius:13px;background:#EEEDFE;display:flex;align-items:center;justify-content:center;flex:none"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#534AB7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M8 4L5 7M8 4l3 3M16 20V4M16 20l-3-3M16 20l3-3"/></svg></span>`;
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${oicon}<div><h1>Route order</h1><p class="sub">${esc(sn.district||'')} · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div></div></header>`;
+  return head+`<main>${orderCard()}</main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="ohome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+}
 function orderCard(){
   const sn=S.snap,cb=sn.cashbook,wk=sn.weeks.find(w=>w.week_date===sn.week_date);
   if(!cb)return'';
@@ -706,13 +728,13 @@ function orderCard(){
   let bal=cb.first_route_opening||0;
   const changed=ids.join()!==cur.join();
   const rows=ids.map((id,i)=>{const o=bal;bal=o+(net[id]||0);
-    const arr=open&&admin?`<button class="sm" data-up="${i}" ${i?'':'disabled'}>&uarr;</button> <button class="sm" data-dn="${i}" ${i<ids.length-1?'':'disabled'}>&darr;</button>`:'';
-    return`<div class="row" style="padding:6px 0;border-top:1px solid var(--line,#eee)"><div><b>${i+1}. ${esc(nm[id]||id)}</b><p class="sub" style="margin:0">Opens ${inr(o)} · net ${net[id]>=0?'+':'-'}${inr(Math.abs(net[id]||0))} · closes <span ${bal<0?'style="color:var(--bad)"':''}>${inr(bal)}</span></p></div><div>${arr}</div></div>`}).join('');
+    const arr=open&&admin?`<button class="sm" data-up="${i}" ${i?'':'disabled'} aria-label="Move up">&uarr;</button> <button class="sm" data-dn="${i}" ${i<ids.length-1?'':'disabled'} aria-label="Move down">&darr;</button>`:'';
+    return`<div class="row" style="padding:9px 10px;margin-bottom:6px;border:1px solid var(--line,#eee);border-radius:12px"><div style="display:flex;align-items:center;gap:10px;min-width:0"><span style="width:28px;height:28px;border-radius:14px;background:#EEEDFE;color:#3C3489;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none">${i+1}</span><div style="min-width:0"><b>${esc(nm[id]||id)}</b><p class="sub" style="margin:0">Opens ${inr(o)} · net ${net[id]>=0?'+':'-'}${inr(Math.abs(net[id]||0))} · closes <span ${bal<0?'style="color:var(--bad)"':''}>${inr(bal)}</span></p></div></div><div style="flex:none">${arr}</div></div>`}).join('');
   const neg=changed&&bal!==cb.total_closing?'':'';
-  const note=!open?'This week is closed, so its order cannot change.':!admin?'Only admin can change the order.':'Change applies from this open week. Closed weeks keep the order they had.';
-  return`<div class="card"><p class="sub">${note}</p>${rows}
+  const note='Week of '+(fmtDate(sn.week_date)||'not started')+'. '+(!open?'This week is closed, so its order cannot change.':!admin?'Only admin can change the order.':'Change applies from this open week. Closed weeks keep the order they had.');
+  return`<p class="sub" style="text-align:center;margin:4px 0 10px">${note}</p>${rows}
   <p class="sub" style="margin-top:8px">Last route closes at ${inr(bal)}${changed&&bal!==cb.lines[cb.lines.length-1].closing?' (current order: '+inr(cb.lines[cb.lines.length-1].closing)+')':''}</p>
-  ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}</div>`;
+  ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}`;
 }
 function bindMore(){
   document.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{S.sub=b.dataset.sub;if(S.sub==='excel')S.xl.status=null;render();window.scrollTo(0,0)});
@@ -726,6 +748,7 @@ function bindMore(){
 }
 
 function bindOrder(){
+  const oh=$('#ohome');if(oh)oh.onclick=goHome;
   document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
     const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
     [ids[i],ids[j]]=[ids[j],ids[i]];render()});
@@ -743,7 +766,9 @@ function historyView(closed){
   const top=`<header><div class="row"><button class="sm" id="hb">&larr; Back</button><span class="chip ${h.status==='open'?'ok':''}">${h.status==='open'?'Open':'Closed'}</span></div>
   <h1 style="margin-top:8px">${esc(h.customer)}</h1><p class="sub">${h.agent?'Agent '+esc(h.agent)+' · ':''}route ${esc(h.route)}${h.start_date?' · started '+fmtDate(h.start_date):''}</p>
   ${phs?`<div style="margin-top:8px;font-size:14px">${phs}</div>`:''}
-  <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="hclone" style="flex:1">Clone as new loan</button><button id="hedit" style="flex:1">Edit details</button>${h.status==='open'?'<button id="hclose" style="flex:1">Close loan</button>':(S.user.role==='admin'?'<button id="hreopen" style="flex:1">Reopen loan</button>':'')}</div></header>`;
+  ${h.inactive?`<div class="instrip">Inactive · marked by ${esc(h.inactive_by||'user')}${h.inactive_at?', '+esc(fmtDate(h.inactive_at.slice(0,10))):''}</div>`:''}
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="hclone" style="flex:1">Clone as new loan</button><button id="hedit" style="flex:1">Edit details</button>${h.status==='open'?'<button id="hclose" style="flex:1">Close loan</button>':(S.user.role==='admin'?'<button id="hreopen" style="flex:1">Reopen loan</button>':'')}</div>
+  ${h.status==='open'?(h.inactive?'<button id="hinact" style="width:100%;margin-top:8px">Mark active</button>':'<button id="hinact" class="redb" style="width:100%;margin-top:8px">Mark inactive</button>'):''}</header>`;
   const waiting=qIds();
   const met=(l,v)=>`<div class="card" style="margin:0;padding:10px"><div class="sub" style="margin:0">${l}</div><div style="font-size:16px;font-weight:600">${v}</div></div>`;
   const given=h.given.length?h.given.map(g=>`<div class="card"><div class="row"><div><p class="nm">${fmtDate(g.week_date)}</p><p class="sub">Writing charge ${inr(g.charge)} · waived ${inr(g.waived)}</p></div><b>${inr(g.adapu)}</b></div></div>`).join(''):'<div class="card"><p class="sub" style="margin:0">Loan given: not recorded</p></div>';
@@ -762,6 +787,15 @@ function bindHistory(closed){
   const id=S.hist.loan_id;
   $('#hclone').onclick=()=>cloneModal();
   $('#hedit').onclick=()=>editModal();
+  const hi=$('#hinact');if(hi)hi.onclick=()=>{
+    const h=loanHistory_(S.db,id);
+    if(h.inactive){tryOp({type:'loanInactive',loan_id:id,inactive:false},'Marked active');return}
+    const m=document.createElement('div');m.className='modal';
+    m.innerHTML=`<div class="sheet" style="border-top:5px solid #E24B4A"><h1 style="font-size:17px">Mark ${esc(h.customer)} inactive?</h1>
+    <p class="sub">She leaves the paid and not-paid counts and moves to the Inactive filter. Her loan, balance, history and the cash book stay as they are. You can mark her active again.</p>
+    <div class="row" style="margin-top:12px"><button id="in_x" style="flex:1">Cancel</button><button id="in_s" class="redb" style="flex:1;font-weight:600">Mark inactive</button></div></div>`;
+    document.body.appendChild(m);$('#in_x').onclick=()=>m.remove();
+    $('#in_s').onclick=async()=>{if(await tryOp({type:'loanInactive',loan_id:id,inactive:true},'Marked inactive'))m.remove()}};
   const cx=$('#hclose');if(cx)cx.onclick=async()=>{
     const bal=loanBalance_(S.db,id);
     if(bal>0.009&&S.user.role!=='admin'){toast('Only admin can close a loan with a balance of '+inr(bal));return}
@@ -999,6 +1033,7 @@ const ICONS={
  exp:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
  order:'<path d="M3 7h13M3 12h9M3 17h13M19 5v14M16 16l3 3 3-3"/>',
  excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+ report:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>'
@@ -1066,16 +1101,20 @@ function dashboardView(){
   const hr=new Date().getHours(),gr=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
   const scope=sel?ds.filter(d=>d.district_id===sel):ds;
   const selName=sel&&scope[0]?scope[0].name:'';
-  let coll=0,exp=0,paid=0,cust=0;
+  let coll=0,exp=0,paid=0,cust=0,inact=0;
   scope.forEach(d=>{let cb=null;try{cb=cashBook_(S.db,d.week_date,d.district_id)}catch(e){}
-    if(cb){coll+=cb.totals.collection;exp+=cb.totals.expense}paid+=d.paid;cust+=d.customers});
+    if(cb){coll+=cb.totals.collection;exp+=cb.totals.expense}paid+=d.paid;cust+=d.active;inact+=d.inactive});
+  const notPaid=Math.max(cust-paid,0),all=cust+inact,CI=201.06;
+  const seg=n=>all?(n/all*CI).toFixed(1):0;
+  const ring=`<div class="rg"><svg width="78" height="78" viewBox="0 0 78 78" role="img" aria-label="${paid} paid, ${notPaid} not paid, ${inact} inactive"><circle cx="39" cy="39" r="32" fill="none" stroke="${all?'#E24B4A':'rgba(255,255,255,.25)'}" stroke-width="7"/><circle cx="39" cy="39" r="32" fill="none" stroke="#EF9F27" stroke-width="7" stroke-dasharray="${seg(cust)} ${CI}" transform="rotate(-90 39 39)"/><circle cx="39" cy="39" r="32" fill="none" stroke="#5DCAA5" stroke-width="7" stroke-dasharray="${seg(paid)} ${CI}" transform="rotate(-90 39 39)"/></svg><div class="ct"><b>${paid}</b><span>of ${cust} paid</span></div></div>`;
+  const lastTxt=s=>{if(!s)return'No entries';const t=s.slice(11,16);let h=Number(t.slice(0,2));const ap=h>=12?'pm':'am';h=h%12||12;return s.slice(8,10)+'.'+s.slice(5,7)+' · '+h+':'+t.slice(3,5)+' '+ap};
   const rows=trendData(sel);
   const cur=rows.find(r=>r.dt===S.trWk)||rows[rows.length-1];
-  const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];const pc=d.customers?Math.round(100*d.paid/d.customers):0;
+  const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
     const isSel=sel===d.district_id,st=isSel?' sel':' dim';
-    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
-    <div class="big">&#8377;${inr(d.collected)}</div><span class="sub">${d.paid} of ${d.customers} paid</span><div class="pb"><i style="width:${pc}%;background:${col}"></i></div>
-    ${isSel?'<span class="chip" style="display:inline-block;margin-top:8px">&#10003; Selected</span>':`<span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:8px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span>`}</button>`}).join('');
+    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.customers} customers · ${d.routes} routes</span>
+    <span class="os sub">OUTSTANDING</span><span class="ov">&#8377;${inr(d.outstanding)}</span>
+    <div class="kv"><div><span class="sub" style="margin:0">Closing balance</span><b>&#8377;${inr(d.closing)}</b></div><div><span class="sub" style="margin:0">${d.week_date?'Week '+fmtDate(d.week_date).slice(0,5):'Week'}</span><b>${d.week_date?(d.status==='closed'?'Closed':'Open'):'Not started'}</b></div><div><span class="sub" style="margin:0">Last entry</span><b>${lastTxt(d.last_entry)}</b></div></div></button>`}).join('');
   const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
     +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
@@ -1086,7 +1125,7 @@ function dashboardView(){
   const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
   return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
   <main>
-  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div></div><div class="pill"><b>${paid}</b><span>of ${cust} paid</span></div></div>
+  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="lg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
   <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts <span class="sub" style="font-weight:400">· tap to select, &rsaquo; to open</span></p>
   ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
   <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
@@ -1094,10 +1133,10 @@ function dashboardView(){
   ${alerts}
   <p style="margin:12px 2px 8px;font-size:15px;font-weight:600">Quick actions</p>
   <div class="qb">
-   ${tile('loan','loan','#E6F1FB','#185FA5','New loan',esc(selName))}
    ${tile('exp','exp','#FAECE7','#993C1D','Expenses',esc(selName)+' · &#8377;'+inr(exp))}
    ${admin?tile('order','order','#EEEDFE','#534AB7','Route order',esc(selName)):''}
    ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls',esc(selName)):''}
+   ${tile('report','report','#E1F5EE','#0F6E56','Report',esc(selName))}
    ${admin?tile('maint','gear','#FAEEDA','#854F0B','Maintenance','Districts, routes, expense categories',1).replace('class="sub dn" style="color:'+dcol+'"','class="sub"'):''}
   </div>
   <div class="sy"><div><span class="sub" style="margin:0">Last sync</span><div style="font-size:13px;font-weight:600">${esc(syncTxt)}</div></div>${(pend||fail)?`<button class="chip ${fail?'bad':'warn'}" data-go="queue" style="cursor:pointer">${pend?pend+' waiting to upload':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</button>`:'<span class="chip ok">Up to date</span>'}</div></main>
@@ -1127,6 +1166,7 @@ function bindDashboard(){
   document.querySelectorAll('[data-qa]').forEach(b=>b.onclick=()=>{
     const k=b.dataset.qa;
     if(k==='maint'||k==='cats'){S.hs=k;render();window.scrollTo(0,0);return}
+    if(k==='report'){toast('Report: coming soon');return}
     if(k==='loan')return go('New loan',id=>{switchDist(id,true);S.home=false;S.tab='collect';S.nlPick=true;render();newLoanModal()});
     if(k==='exp')return go('Expenses',id=>{switchDist(id,true);S.home=false;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)});
     if(k==='order')return go('Route order',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='order';render();window.scrollTo(0,0)});
