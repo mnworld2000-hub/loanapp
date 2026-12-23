@@ -89,7 +89,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=11"></script>
+<script src="shared.js?v=14"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -197,7 +197,7 @@ const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 
 /* ============ views ============ */
 /* ---- Back button: step back through screens instead of leaving the app ---- */
-const navKey=()=>JSON.stringify({t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null});
+const navKey=()=>JSON.stringify({t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null});
 let navLast=null;
 function navSync(){
   if(!S.user||!S.snap)return;
@@ -208,9 +208,9 @@ function navSync(){
 window.addEventListener('popstate',e=>{
   const st=e.state;
   if(!st||!st.k){ // reached the very first entry: stay on the Collect screen
-    S.hist=null;S.tab='collect';navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
+    S.hist=null;S.sub=null;S.tab='collect';navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
   let o;try{o=JSON.parse(st.k)}catch(x){return}
-  S.tab=o.t||'collect';S.hist=o.h?{loan_id:o.h,scroll:0}:null;if(o.r)S.cbRoute=o.r;
+  S.tab=o.t||'collect';S.sub=o.u||null;S.hist=o.h?{loan_id:o.h,scroll:0}:null;if(o.r)S.cbRoute=o.r;
   navLast=st.k;render();
 });
 function render(){
@@ -225,7 +225,7 @@ function render(){
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
-  <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?'More':'Collection')}</h1>
+  <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')}</h1>
   <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
    ${S.online?'':'<span class="chip warn">Offline</span>'}
@@ -239,7 +239,7 @@ function render(){
    <button data-t="queue" class="${S.tab==='queue'?'on':''}">Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
    <button data-t="more" class="${S.tab==='more'?'on':''}">More</button>
   </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
-  a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render()});
+  a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
   if(S.tab==='collect')bindCollect(closed);
   if(S.tab==='cash')bindCash(closed);
   if(S.tab==='queue')bindQueue();
@@ -277,9 +277,11 @@ function collectView(closed){
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
     const saved=l.entries.map(e=>`<span class="chip ${waiting.has(e.id)?'warn':'ok'}">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${waiting.has(e.id)?' waiting':''}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
     const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ');
-    return`<div class="card ${l.overdue?'od':''}"><div class="row"><div data-h="${l.loan_id}" style="cursor:pointer;flex:1"><p class="nm">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>
-    <p class="sub">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
-    <div style="display:flex;gap:6px;align-items:center"><span class="chip">Bal ${inr(l.balance)}</span>${l.phones&&l.phones[0]?`<a class="sm" href="tel:${esc(telNum(l.phones[0]))}" aria-label="Call ${esc(l.customer)}" style="text-decoration:none;padding:4px 8px;border:1px solid var(--bd);border-radius:8px">&#9742;</a><a class="sm" href="https://wa.me/${esc(waNum(l.phones[0]))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="text-decoration:none;padding:4px 8px;border:1px solid var(--bd);border-radius:8px;color:#1a7f37">WA</a>`:''}</div></div>
+    const ph=l.phones&&l.phones[0];
+    const icons=ph?`<a href="tel:${esc(telNum(ph))}" aria-label="Call ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:8px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#1a5fa8"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg></a><a href="https://wa.me/${esc(waNum(ph))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.customer)}" style="display:inline-flex;vertical-align:middle;margin-left:6px;padding:5px;border:1px solid var(--bd);border-radius:8px;line-height:0;color:#25D366"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 15l-1.5 5.4 5.55-1.45A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.3 15l-.3-.2-3.2.85.87-3.1-.2-.32A8.1 8.1 0 0 1 12.04 3.8zM8.6 7.5c-.2 0-.5.07-.75.35-.25.27-.97.95-.97 2.3s1 2.7 1.12 2.88c.14.18 1.9 3.05 4.7 4.15 2.3.9 2.8.72 3.3.68.5-.05 1.6-.65 1.83-1.28.22-.63.22-1.17.15-1.28-.06-.12-.25-.18-.52-.32-.27-.14-1.6-.8-1.85-.88-.25-.1-.43-.14-.6.13-.18.27-.7.88-.86 1.06-.16.18-.32.2-.6.07-.27-.14-1.15-.42-2.2-1.35-.8-.72-1.35-1.6-1.5-1.88-.16-.27-.02-.42.12-.55.12-.12.27-.32.4-.48.14-.16.18-.27.27-.45.1-.18.05-.34-.02-.48-.07-.14-.6-1.5-.84-2.05-.2-.5-.42-.5-.6-.5z"/></svg></a>`:'';
+    return`<div class="card ${l.overdue?'od':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;flex-wrap:wrap"><p class="nm" data-h="${l.loan_id}" style="cursor:pointer;margin:0">${esc(l.customer)} <span style="color:var(--mut);font-weight:400">&rsaquo;</span></p>${icons}</div>
+    <p class="sub" data-h="${l.loan_id}" style="cursor:pointer">${l.agent?esc(l.agent)+' · ':''}weekly ${inr(l.weekly_amt)}${l.overdue?' · overdue wk '+l.elapsed:''}</p></div>
+    <span class="chip" style="margin-left:8px;white-space:nowrap">Bal ${inr(l.balance)}</span></div>
     ${saved||bad?`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${saved} ${bad}</div>`:''}
     ${closed?'':`<div class="row" style="margin-top:8px;align-items:stretch"><input class="amt" style="width:96px" inputmode="numeric" placeholder="${inr(l.weekly_amt)}" data-a="${l.loan_id}" value="${esc(d.amt)}">
     <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
@@ -487,16 +489,22 @@ function bindQueue(){const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
 
 /* ---- more ---- */
 function moreView(){
+  if(S.sub==='order')return orderScreen();
+  if(S.sub==='excel')return excelScreen();
   const sn=S.snap,last=sn.weeks[sn.weeks.length-1];
   const canNew=!last||last.status==='closed';
   const startQueued=S.queue.some(o=>o.type==='weekStart'&&!o.failed);
+  const row=(id,t,s)=>`<button class="card" data-sub="${id}" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;cursor:pointer"><span><b>${t}</b><br><span class="sub">${s}</span></span><span style="font-size:20px;color:var(--mut)">&rsaquo;</span></button>`;
   return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
   <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
   ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
-  ${orderCard()}
-  <div class="card"><b>Download Excel</b><p class="sub">Same layout as your workbook: one sheet per route and an Accounts sheet, built from the data on this phone.</p><button class="pri" id="xl" style="width:100%">Download Excel</button></div>
+  <p class="sub" style="margin:14px 2px 6px">Menu</p>
+  ${row('order','Route order','The order the routes are visited. Each route opens with the previous route\'s closing.')}
+  ${S.user.role==='admin'?row('excel','Excel controls','Keep your Excel up to date: week data, F4, highlight, Z4 and Prep list.'):''}
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
+function subHeader(title,note){return`<div class="row" style="margin-bottom:8px"><button class="sm" id="subback">&larr; More</button></div>${note?`<p class="sub" style="margin:0 2px 10px">${note}</p>`:''}`}
+function orderScreen(){return subHeader('Route order','Drag the order with the arrows, check the opening and closing of each route, then save.')+orderCard()}
 function orderCard(){
   const sn=S.snap,cb=sn.cashbook,wk=sn.weeks.find(w=>w.week_date===sn.week_date);
   if(!cb)return'';
@@ -513,22 +521,28 @@ function orderCard(){
     return`<div class="row" style="padding:6px 0;border-top:1px solid var(--line,#eee)"><div><b>${i+1}. ${esc(nm[id]||id)}</b><p class="sub" style="margin:0">Opens ${inr(o)} · net ${net[id]>=0?'+':'-'}${inr(Math.abs(net[id]||0))} · closes <span ${bal<0?'style="color:var(--bad)"':''}>${inr(bal)}</span></p></div><div>${arr}</div></div>`}).join('');
   const neg=changed&&bal!==cb.total_closing?'':'';
   const note=!open?'This week is closed, so its order cannot change.':!admin?'Only admin can change the order.':'Change applies from this open week. Closed weeks keep the order they had.';
-  return`<div class="card"><b>Route order</b><p class="sub">${note}</p>${rows}
+  return`<div class="card"><p class="sub">${note}</p>${rows}
   <p class="sub" style="margin-top:8px">Last route closes at ${inr(bal)}${changed&&bal!==cb.lines[cb.lines.length-1].closing?' (current order: '+inr(cb.lines[cb.lines.length-1].closing)+')':''}</p>
   ${open&&admin?`<div class="row" style="gap:8px;margin-top:8px"><button id="ordr" ${changed?'':'disabled'} style="flex:1">Reset</button><button class="pri" id="ords" ${changed?'':'disabled'} style="flex:1">Save order</button></div>`:''}</div>`;
 }
 function bindMore(){
-  $('#xl').onclick=downloadExcel;
+  document.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{S.sub=b.dataset.sub;if(S.sub==='excel')S.xl.status=null;render();window.scrollTo(0,0)});
+  const sb=$('#subback');if(sb)sb.onclick=()=>{history.back()};
+  if(S.sub==='excel'){bindExcel();return}
+  if(S.sub==='order'){bindOrder();return}
+  $('#wk').onchange=e=>{S.weekSel=e.target.value;rebuild();S.tab='cash';render()};
+  const b=$('#nws');if(b)b.onclick=async()=>{S.weekSel=null;
+    if(await tryOp({type:'weekStart',week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0},'Week started')){S.tab='collect';render()}};
+  $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
+}
+
+function bindOrder(){
   document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
     const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
     [ids[i],ids[j]]=[ids[j],ids[i]];render()});
   const ors=$('#ordr');if(ors)ors.onclick=()=>{S.ordDraft=null;render()};
   const osv=$('#ords');if(osv)osv.onclick=async()=>{const ids=S.ordDraft.ids.slice();
     if(await tryOp({type:'routeOrder',order:ids},'Route order saved')){S.ordDraft=null;render()}};
-  $('#wk').onchange=e=>{S.weekSel=e.target.value;rebuild();S.tab='cash';render()};
-  const b=$('#nws');if(b)b.onclick=async()=>{S.weekSel=null;
-    if(await tryOp({type:'weekStart',week_date:$('#nw').value.trim(),first_route_opening:Number($('#nf').value)||0},'Week started')){S.tab='collect';render()}};
-  $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
 }
 
 /* ---- loan history (works offline, from the copy on this phone) ---- */
@@ -637,99 +651,142 @@ function editModal(){
   };
 }
 
-/* ============ Excel export (same layout as the source workbook) ============ */
-const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
-const crc32=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
-function zipStore(files){
-  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
-  const u16=n=>[n&255,(n>>8)&255],u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255];
-  files.forEach(f=>{
-    const nm=enc.encode(f.name),d=typeof f.data==='string'?enc.encode(f.data):f.data,crc=crc32(d);
-    const lh=new Uint8Array([0x50,0x4b,3,4,20,0,0,8,0,0,0,0,0x21,0,...u32(crc),...u32(d.length),...u32(d.length),...u16(nm.length),0,0,...nm]);
-    parts.push(lh,d);
-    cen.push(new Uint8Array([0x50,0x4b,1,2,20,0,20,0,0,8,0,0,0,0,0x21,0,...u32(crc),...u32(d.length),...u32(d.length),...u16(nm.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(off),...nm]));
-    off+=lh.length+d.length;
-  });
-  const cd=cen.reduce((t,a)=>t+a.length,0);
-  const end=new Uint8Array([0x50,0x4b,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(cd),...u32(off),0,0]);
-  const all=[...parts,...cen,end],out=new Uint8Array(all.reduce((t,a)=>t+a.length,0));let p=0;
-  all.forEach(a=>{out.set(a,p);p+=a.length});return out;
-}
-const xe=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
-const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
-const xlSerial=iso=>Math.round((Date.parse(iso+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000);
-/* cell: number | string | {d:'YYYY-MM-DD'} | {b:'bold text'} | null */
-function buildXlsx(sheets){
-  const cellXml=(v,r,c)=>{
-    if(v===null||v===undefined||v==='')return'';
-    const ref=colL(c)+(r+1);
-    if(typeof v==='number')return`<c r="${ref}"><v>${v}</v></c>`;
-    if(v&&v.d)return`<c r="${ref}" s="1"><v>${xlSerial(v.d)}</v></c>`;
-    if(v&&v.b!==undefined)return`<c r="${ref}" s="2" t="inlineStr"><is><t>${xe(v.b)}</t></is></c>`;
-    return`<c r="${ref}" t="inlineStr"><is><t>${xe(v)}</t></is></c>`;
-  };
-  const sheetXml=rows=>`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((row,r)=>`<row r="${r+1}">${(row||[]).map((v,c)=>cellXml(v,r,c)).join('')}</row>`).join('')}</sheetData></worksheet>`;
-  const files=[
-   {name:'[Content_Types].xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`},
-   {name:'_rels/.rels',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
-   {name:'xl/workbook.xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xe(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`},
-   {name:'xl/_rels/workbook.xml.rels',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
-   {name:'xl/styles.xml',data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\.mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`}
-  ].concat(sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`,data:sheetXml(s.rows)})));
-  return zipStore(files);
-}
 const addDays=(iso,n)=>new Date(Date.parse(iso+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-/* Builds the workbook content from the data on this phone, in the layout of the source Excel */
-function exportSheets(db,openWeek){
-  const wkAll=db.weeks.map(w=>w.week_date).sort();
-  let win=wkAll.filter(w=>w<=openWeek).slice(-6);
-  while(win.length<6)win.push(addDays(win[win.length-1],7));
-  const paid={},paidWk={};
-  db.payments.forEach(p=>{paid[p.loan_id]=(paid[p.loan_id]||0)+p.amount;const k=p.loan_id+'|'+p.week_date;paidWk[k]=(paidWk[k]||0)+p.amount});
-  const disWk={};db.dis.forEach(x=>{const k=x.loan_id+'|'+x.week_date;const o=disWk[k]||(disWk[k]={a:0,w:0});o.a+=x.adapu;o.w+=x.waived});
-  const sheets=[];
-  routesFor_(db,openWeek).forEach(r=>{
-    const loans=db.loans.filter(l=>l.route_id===r.route_id&&l.status==='open');
-    const head=['','','','','','','','','','','','BAL','CLR','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Adapu','A.Patru','Week','','Phone'];
-    const rows=[];rows[0]=head.slice();rows[0][0]=r.name;
-    rows[2]=['TOTAL'];rows[3]=['DATE - '+r.name];
-    win.forEach((w,i)=>{rows[3][5+i]={d:w};rows[3][13+i*2]={d:w}});
-    const tot=new Array(30).fill(0);
-    loans.forEach((l,k)=>{
-      const row=[l.agent||'',l.customer,l.weekly_amt,(l.start_date?weeksElapsed_(win[0],l.start_date):99),l.payable];
-      win.forEach((w,i)=>{const v=paidWk[l.loan_id+'|'+w]||0;row[5+i]=v||null;tot[5+i]+=v;
-        const d=disWk[l.loan_id+'|'+w];row[13+i*2]=d&&d.a?d.a:null;row[14+i*2]=d&&d.w?d.w:null;tot[13+i*2]+=d?d.a:0;tot[14+i*2]+=d?d.w:0});
-      row[11]=round2_(l.payable-(paid[l.loan_id]||0));
-      row[25]=weeksElapsed_(openWeek,l.start_date)==null?'':weeksElapsed_(openWeek,l.start_date);
-      row[27]=phonesOf_(l).join(', ');
-      rows[5+k]=row;
-    });
-    win.forEach((w,i)=>{rows[2][5+i]=tot[5+i];rows[2][13+i*2]=tot[13+i*2];rows[2][14+i*2]=tot[14+i*2]});
-    sheets.push({name:String(r.name).replace(/[\\\/\?\*\[\]:]/g,'-').slice(0,31),rows:rows});
-  });
-  /* Accounts: blocks of 3 weeks side by side, like the source (columns 1, 11, 21; rows 2 and 20) */
-  const acc=[];const put=(r,c,v)=>{(acc[r]=acc[r]||[])[c]=v};
-  win.filter(w=>db.weeks.some(x=>x.week_date===w)).forEach((w,i)=>{
-    const cb=cashBook_(db,w);if(!cb)return;
-    const c0=(i%3)*10,top=i<3?1:19;
-    const t=cb.totals;
-    put(top,c0,{d:w});put(top,c0+1,cb.total_opening);put(top,c0+2,t.collection);put(top,c0+3,t.adapu);put(top,c0+4,t.charge);put(top,c0+5,t.waived);put(top,c0+6,t.expense);put(top,c0+7,cb.total_closing);
-    ['','Mun-Irrupu','Collection','Adapu','M.Varavu','M.V.Patru','Expense','TOTAL'].forEach((h,k)=>{if(h)put(top+1,c0+k,{b:h})});
-    cb.lines.forEach((l,k)=>{const r=top+2+k;put(r,c0,l.name);put(r,c0+1,l.opening);put(r,c0+2,l.collection);put(r,c0+3,l.adapu);put(r,c0+4,l.charge);put(r,c0+5,l.waived);put(r,c0+6,l.expense);put(r,c0+7,l.closing)});
-  });
-  sheets.push({name:'Accounts',rows:acc});
-  return sheets;
+
+/* ============ Excel controls: every action is reviewed, then approved (admin, needs signal) ============ */
+S.xl=S.xl||{status:null,busy:false,report:null,review:null,msg:'',done:null};
+async function xlLoad(){
+  if(S.user.role!=='admin'||!navigator.onLine)return;
+  try{const j=await api('excelStatus');S.xl.status=j.status}catch(e){S.xl.status={connected:false,error:e.message}}
+  if(S.tab==='more'&&S.sub==='excel')render();
 }
-function downloadExcel(){
-  try{
-    const sheets=exportSheets(S.db,S.snap.week_date);
-    const bytes=buildXlsx(sheets);
-    const name='LoanApp_'+S.snap.week_date.slice(8,10)+'.'+S.snap.week_date.slice(5,7)+'.xlsx';
-    const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
-    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
-    toast('Excel downloaded');
-  }catch(e){toast('Could not build the Excel: '+e.message)}
+const fmtN=n=>Number(n).toLocaleString('en-IN');
+const nextSunday=iso=>addDays(iso,42);
+function excelScreen(){
+  if(S.user.role!=='admin')return subHeader('','Only admin can use the Excel controls.');
+  const x=S.xl,st=x.status;
+  if(st===null&&navigator.onLine)xlLoad();
+  if(!navigator.onLine)return subHeader('','Needs signal.')+`<div class="card"><p class="sub">Connect to the internet to use the Excel controls.</p></div>`;
+  if(x.review)return reviewScreen();
+  const msg=x.msg?`<p class="sub" style="color:var(--bad)">${esc(x.msg)}</p>`:'';
+  if(!st)return subHeader('','')+`<div class="card"><p class="sub">Checking…</p></div>`;
+  if(!st.connected){
+    const r=x.report;
+    return subHeader('','Choose your workbook once. The app keeps it updated. Your original is saved as a backup and never changed.')+`<div class="card"><b>Connect your Excel</b>
+    <input type="file" id="xl_f" accept=".xlsm,.xlsx" style="display:none">
+    <button class="pri" id="xl_c" style="width:100%;margin-top:8px" ${x.busy?'disabled':''}>${x.busy?'Checking…':'Choose workbook (.xlsm)'}</button>${msg}${r?reportHtml(r):''}</div>`;
+  }
+  const lv=st.live||{};
+  if(lv.error)return subHeader('','')+`<div class="card"><p class="sub" style="color:var(--bad)">Could not read the file: ${esc(lv.error)}</p></div>`;
+  const wk=S.snap.week_date,wkRow=S.snap.weeks.find(w=>w.week_date===wk);
+  const weekIdx=lv.weeks?lv.weeks.indexOf(wk):-1;
+  const hi=lv.highlight_index;
+  const chips=(lv.weeks||[]).map((w,i)=>`<button data-hl="${i}" class="sm" style="${i===hi?'background:var(--okbg,#e3f3e6);font-weight:600':''}">${fmtDate(w).slice(0,5)}</button>`).join(' ');
+  const needData=weekIdx>=0&&hi!==weekIdx;
+  return subHeader('','')+`
+  <div class="card"><b>${esc(st.name)}</b><p class="sub">Every action is reviewed first, then you approve. A copy of the file as it is now is kept before each change.</p>
+  <div class="kv"><span>Last updated</span><span>${esc(st.updated_at||'never')}</span></div>${msg}
+  <div class="row" style="gap:8px;margin-top:8px"><a href="${esc(st.url)}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:9px;border:1px solid var(--bd);border-radius:8px;text-decoration:none;color:inherit">Open in Drive</a>
+  <button id="xl_undo" style="flex:1" ${x.busy?'disabled':''}>Undo last change</button></div></div>
+
+  <div class="card"><b>Block dates</b>
+  <div class="kv"><span>F4, first week</span><b>${fmtDate(lv.f4)}</b></div>
+  <div class="kv"><span>Last week</span><span>${fmtDate(lv.weeks[5])}</span></div>
+  <div class="row" style="gap:8px;margin-top:8px"><input id="xl_f4" inputmode="numeric" value="${nextSunday(lv.f4)}" style="flex:1"><button id="xl_f4b" ${x.busy?'disabled':''}>Set F4</button></div>
+  <p class="sub" style="margin-top:4px">Enter the date as YYYY-MM-DD. All six dates follow it.</p></div>
+
+  <div class="card"><b>Highlighted week</b>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${chips}</div>
+  <div class="row" style="gap:8px;margin-top:8px"><button id="xl_prev" style="flex:1" ${hi<=0||x.busy?'disabled':''}>&larr; Previous week</button><button id="xl_next" style="flex:1" ${hi>=5||x.busy?'disabled':''}>Next week &rarr;</button></div>
+  <p class="sub" style="margin-top:4px">Tap a date to jump, or step one week. Only the highlighted week stays unlocked.</p></div>
+
+  <div class="card"><b>Z4, weeks Prep list adds to the counter</b>
+  <div class="row" style="gap:8px;margin-top:8px"><input id="xl_z4" inputmode="numeric" value="${lv.z4}" style="width:80px"><button id="xl_z4b" ${x.busy?'disabled':''}>Set Z4</button></div>
+  <p class="sub" style="margin-top:4px">Default 6. Column D grows by this much when Prep list runs.</p></div>
+
+  <div class="card"><b>Week data</b>
+  <div class="kv"><span>App week</span><span>${fmtDate(wk)}, ${wkRow?wkRow.status:''}</span></div>
+  <div class="kv"><span>Highlighted in the file</span><span>${lv.highlight?fmtDate(lv.highlight):'-'}</span></div>
+  ${weekIdx<0?`<p class="sub" style="color:var(--warn)">This week is outside the block in the file (${fmtDate(lv.weeks[0])} to ${fmtDate(lv.weeks[5])}). Run Prep list and set F4 first.</p>`:''}
+  <button class="pri" id="xl_data" style="width:100%;margin-top:8px" ${weekIdx<0||x.busy?'disabled':''}>Write week ${fmtDate(wk).slice(0,5)} data</button>
+  <p class="sub" style="margin-top:4px">Payments, Adapu, A.Patru, x marks, new customers and Accounts expenses, then the highlight moves to this week.${needData?'':' It already points at this week.'}</p></div>
+
+  <div class="card"><b>Prep list</b><p class="sub">Delete the rows marked x, carry the balance into Payable, clear the six weeks and reset Accounts. Use after the last week. It does not change F4, the highlight or Z4.</p>
+  <button id="xl_prep" style="width:100%" ${x.busy?'disabled':''}>Run Prep list</button></div>`;
+}
+function reportHtml(r){
+  const rows=(r.routes||[]).map(a=>`<div class="kv"><span>${esc(a.name)}</span><span>${a.matched} of ${a.excel_rows} match${a.excel_only.length||a.app_only.length?' <span style="color:var(--warn)">· '+(a.excel_only.length+a.app_only.length)+' differ</span>':''}</span></div>`).join('');
+  const diff=(r.routes||[]).filter(a=>a.excel_only.length||a.app_only.length).map(a=>`<p class="sub" style="margin:4px 0"><b>${esc(a.name)}</b>${a.excel_only.length?'<br>Only in Excel: '+a.excel_only.map(esc).join(', '):''}${a.app_only.length?'<br>Only in the app: '+a.app_only.map(esc).join(', '):''}</p>`).join('');
+  return`<div style="margin-top:10px"><div class="kv"><span>Highlighted week</span><span>${r.highlight_week?fmtDate(r.highlight_week):'none found'}</span></div>
+  <div class="kv"><span>Block starts (F4)</span><span>${fmtDate(r.f4)}</span></div>${rows}${diff}
+  ${(r.warnings||[]).map(w=>`<p class="sub" style="color:var(--bad)">${esc(w)}</p>`).join('')}</div>`;
+}
+/* ---- the review screen: what will happen, then Approve ---- */
+function reviewScreen(){
+  const v=S.xl.review,rp=v.report,k=v.req.kind,lv=(S.xl.status&&S.xl.status.live)||{};
+  const li=t=>`<div style="padding:5px 0">${t}</div>`;
+  let title='',head='',steps='',warn='';
+  if(k==='data'){
+    title='Write week '+fmtDate(rp.week).slice(0,5)+' data';
+    head=`<div class="kv"><span>Block</span><span>${fmtDate(lv.weeks[0]).slice(0,5)} to ${fmtDate(lv.weeks[5]).slice(0,5)}</span></div><div class="kv"><span>Column to fill</span><span>${esc(rp.column)} (${fmtDate(rp.week)})</span></div><div class="kv"><span>Highlight</span><span>${lv.highlight?fmtDate(lv.highlight).slice(0,5):'-'} &rarr; ${fmtDate(rp.week).slice(0,5)}</span></div>`;
+    steps=li('1. Write payments in column '+esc(rp.column)+' for 9 sheets ('+fmtN(rp.changed-rp.marked_x)+' cells change)')+li('2. Write Adapu and A.Patru for the week')+li('3. Mark x on '+rp.marked_x+' closed loan'+(rp.marked_x===1?'':'s'))+li('4. Add '+rp.added.length+' new customer'+(rp.added.length===1?'':'s')+(rp.added.length?': '+rp.added.slice(0,4).map(esc).join(', ')+(rp.added.length>4?'…':''):''))+li('5. Fill the Accounts block: route expenses and the first-route opening')+li('6. Move the highlight to '+fmtDate(rp.week).slice(0,5));
+    if(rp.unmatched_excel.length)warn+=li('&#9888; In the file but not in the app, left as they are: '+rp.unmatched_excel.slice(0,5).map(esc).join(', ')+(rp.unmatched_excel.length>5?'…':''));
+    if(rp.replaced_text.length)warn+=li('&#9888; Text in these cells will be cleared: '+rp.replaced_text.slice(0,4).map(esc).join('; ')+(rp.replaced_text.length>4?'…':''));
+    if(S.queue.some(o=>!o.failed))warn+=li('&#9888; '+S.queue.filter(o=>!o.failed).length+' entries are still waiting to sync on this phone and are not included');
+    (rp.warnings||[]).forEach(w=>warn+=li('&#9888; '+esc(w)));
+  }else if(k==='f4'){
+    title='Set F4';
+    head=`<div class="kv"><span>F4</span><span>${fmtDate(rp.f4_old)} &rarr; <b>${fmtDate(rp.f4_new)}</b></span></div>`;
+    steps=li('Old weeks: '+rp.weeks_old.map(w=>fmtDate(w).slice(0,5)).join(', '))+li('New weeks: '+rp.weeks_new.map(w=>fmtDate(w).slice(0,5)).join(', '))+li('All dates on all sheets follow F4, including the Adapu dates and Accounts');
+    (rp.warnings||[]).forEach(w=>warn+=li('&#9888; '+esc(w)));
+  }else if(k==='z4'){
+    title='Set Z4';
+    head=`<div class="kv"><span>Z4</span><span>${rp.z4_old} &rarr; <b>${rp.z4_new}</b></span></div>`;
+    steps=li('Column Z (next counter) now adds '+rp.z4_new+' weeks to column D')+li('The change shows when Prep list copies Z into D');
+    (rp.warnings||[]).forEach(w=>warn+=li('&#9888; '+esc(w)));
+  }else if(k==='highlight'){
+    title='Move the highlight';
+    head=`<div class="kv"><span>Week</span><span>${rp.week_from?fmtDate(rp.week_from).slice(0,5):'-'} &rarr; <b>${fmtDate(rp.week_to).slice(0,5)}</b></span></div><div class="kv"><span>Columns</span><span>${esc(rp.columns)}</span></div>`;
+    steps=li('Moves on '+rp.sheets+' of 9 route sheets')+li('Only the highlighted week stays unlocked for entry');
+    (rp.warnings||[]).forEach(w=>warn+=li('&#9888; '+esc(w)));
+  }else if(k==='prep'){
+    title='Run Prep list';
+    head=`<div class="kv"><span>Block now</span><span>${fmtDate(lv.weeks[0]).slice(0,5)} to ${fmtDate(lv.weeks[5]).slice(0,5)}</span></div><div class="kv"><span>Z4</span><span>${rp.z4}</span></div>`;
+    steps=li('1. Delete '+rp.deleted+' rows marked x (rows 5 to 100, as your macro does)')+li('2. BAL becomes Payable and the counter moves on by '+rp.z4)+li('3. Clear all six weeks of payments and Adapu/A.Patru')+li('4. Hide blank rows and reset the Accounts figures');
+    warn+=li('&#9888; F4, the highlight and Z4 are not changed. Set F4 and the highlight afterwards.');
+    if(rp.x_left&&rp.x_left.length)warn+=li('&#9888; '+rp.x_left.length+' row'+(rp.x_left.length===1?'':'s')+' marked x below row 100 will stay: '+rp.x_left.slice(0,3).map(esc).join('; ')+(rp.x_left.length>3?'…':''));
+  }
+  return subHeader('','')+`<div class="card"><b>Review: ${esc(title)}</b><p class="sub">Nothing is written until you approve.</p>${head}
+  <p class="sub" style="margin:12px 0 2px"><b>The app will</b></p>${steps}
+  ${warn?`<div style="margin-top:10px;padding:8px;border-radius:8px;background:var(--warnbg);color:var(--warn)">${warn}</div>`:''}
+  <p class="sub" style="margin-top:10px">A copy of the file as it is now is kept first.</p>
+  <div class="row" style="gap:8px;margin-top:10px"><button id="xl_no" style="flex:1" ${S.xl.busy?'disabled':''}>Cancel</button><button class="pri" id="xl_ok" style="flex:1" ${S.xl.busy?'disabled':''}>${S.xl.busy?'Working…':'Approve'}</button></div></div>`;
+}
+async function xlRun(label,fn){
+  S.xl.busy=true;S.xl.msg='';render();
+  try{await fn()}catch(e){S.xl.msg=e.message}
+  S.xl.busy=false;render();
+}
+function fileToB64(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const u=new Uint8Array(r.result);let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));res(btoa(s))};r.onerror=()=>rej(new Error('Could not read the file'));r.readAsArrayBuffer(f)})}
+/* ask the server what an action would do (nothing is written), then show the review */
+function xlReview(req){xlRun('review',async()=>{const j=await api('excelPreview',req);S.xl.review={req:req,report:j.report}})}
+function bindExcel(){
+  const c=$('#xl_c');if(c){const f=$('#xl_f');c.onclick=()=>f.click();f.onchange=()=>{const file=f.files[0];if(!file)return;
+    xlRun('connect',async()=>{const b64=await fileToB64(file);const j=await api('excelConnect',{name:file.name,b64:b64,week:S.snap.week_date});S.xl.report=j.report;S.xl.status=j.status;if(!j.ok)S.xl.msg=j.error||'The workbook did not pass the checks';else{S.xl.report=null;toast('Excel connected')}})}}
+  const wk=S.snap.week_date;
+  const hl=i=>xlReview({kind:'highlight',index:i});
+  document.querySelectorAll('[data-hl]').forEach(b=>b.onclick=()=>hl(Number(b.dataset.hl)));
+  const lv=(S.xl.status&&S.xl.status.live)||{};
+  const pv=$('#xl_prev');if(pv)pv.onclick=()=>hl(lv.highlight_index-1);
+  const nx=$('#xl_next');if(nx)nx.onclick=()=>hl(lv.highlight_index+1);
+  const f4=$('#xl_f4b');if(f4)f4.onclick=()=>xlReview({kind:'f4',date:$('#xl_f4').value.trim()});
+  const z4=$('#xl_z4b');if(z4)z4.onclick=()=>xlReview({kind:'z4',value:Number($('#xl_z4').value)});
+  const dt=$('#xl_data');if(dt)dt.onclick=()=>xlReview({kind:'data',week:wk});
+  const pp=$('#xl_prep');if(pp)pp.onclick=()=>xlReview({kind:'prep'});
+  const un=$('#xl_undo');if(un)un.onclick=()=>{if(!confirm('Put the previous version of the file back?'))return;xlRun('undo',async()=>{const j=await api('excelUndo');S.xl.status=j.status;toast('Previous version restored')})};
+  const no=$('#xl_no');if(no)no.onclick=()=>{S.xl.review=null;render()};
+  const ok=$('#xl_ok');if(ok)ok.onclick=()=>{const req=S.xl.review.req;
+    xlRun('apply',async()=>{const j=await api('excelApply',req);S.xl.status=j.status;S.xl.review=null;toast(({data:'Week data written',f4:'F4 set',z4:'Z4 set',highlight:'Highlight moved',prep:'Prep list done'})[req.kind])})};
 }
 
 /* ============ boot ============ */
