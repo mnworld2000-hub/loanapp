@@ -64,6 +64,11 @@ input.amt{text-align:right}
 .dd button.dc.sel .chip{background:#fff;color:#0C447C;border-color:transparent;font-size:12px;padding:3px 10px}
 .dd button.dc.dim{opacity:.7;border-width:1px}
 .dd button.dc{position:relative;padding-top:16px}
+.dp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+.dp button.dc{position:relative;text-align:left;padding:10px 10px 8px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);display:block;width:100%;min-width:0}
+.dp button.dc.sel{color:#fff;border-width:0}.dp button.dc.sel .sub{color:rgba(255,255,255,.8)}.dp button.dc.dim{opacity:.8}
+.dp .dpo{display:block;margin-top:3px;font-size:15px;font-weight:600}.dp .dpo i{font-style:normal;font-size:9px;font-weight:400;opacity:.75}
+.dp .stag{top:-9px;left:10px;font-size:10px;padding:1px 8px}
 .dc .stag{position:absolute;top:-10px;left:12px;font-size:11px;font-weight:600;background:#fff;padding:3px 10px;border-radius:10px;border:1.5px solid}
 .dc .os{font-size:10px;letter-spacing:.4px;margin-top:10px;display:block}.dc .ov{font-size:20px;font-weight:600;display:block}
 .dc .dkv{margin-top:8px;border-top:.5px solid var(--bd);padding-top:6px;font-size:11px;line-height:1.7}.dc .dkv div{display:flex;justify-content:space-between;gap:6px}.dc .dkv b{font-weight:600;text-align:right}
@@ -329,6 +334,7 @@ function render(){
   if(S.home){a.innerHTML=dashboardView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindDashboard();return}
   if(S.tab==='queue'){a.innerHTML=queuePage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindQueue();return}
   if(S.tab==='more'&&S.sub==='order'&&!S.hist){a.innerHTML=orderPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindOrder();return}
+  if(S.tab==='more'&&S.sub==='start'&&!S.hist){a.innerHTML=startWeekPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindStartWeek();return}
   if(S.tab==='more'&&S.sub==='excel'&&!S.hist){a.innerHTML=excelPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindExcel();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
@@ -748,9 +754,39 @@ function bindMore(){
   $('#lo').onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
 }
 
+/* ---- Start a week (Queue style). Opened from Route order, and from the More tab link. Same rule as before: the new week must come after the district's last week, and the last week must be closed. ---- */
+function startWeekPage(){
+  const sn=S.snap,last=sn.weeks[sn.weeks.length-1];
+  const canNew=!last||last.status==='closed';
+  const startQueued=S.queue.some(o=>o.type==='weekStart'&&!o.failed);
+  let sug=sn.next_week||'';
+  if(!sug){const all=((S.db&&S.db.weeks)||[]).map(w=>w.week_date).sort();if(all.length)sug=all[all.length-1]}
+  const wicon=`<span style="width:42px;height:42px;border-radius:13px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex:none"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#185FA5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>`;
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${wicon}<div><h1>Start a week</h1><p class="sub">${esc(sn.district||'')} · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div></div></header>`;
+  const home=`<nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="shome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+  let body;
+  if(startQueued)body=`<p class="sub" style="text-align:center;padding:20px 8px">A new week is already waiting to sync. Open the Queue to upload it.</p>`;
+  else if(!canNew)body=`<p class="sub" style="text-align:center;padding:20px 8px">Close the current week (${esc(fmtDate(last.week_date))}) first. Then you can start the next one here.</p>`;
+  else body=`<p class="sub" style="text-align:center;margin:4px 0 10px">${last?'The new week must come after '+esc(fmtDate(last.week_date))+'.':esc(sn.district||'This district')+' has no week yet. This starts its first week.'}</p>
+  <div class="card"><label>1. Week date (use the Sunday, as YYYY-MM-DD)</label><input id="sw_d" value="${esc(sug)}" autocapitalize="off">
+  <p class="sub" style="margin:2px 0 0">${last?'Suggested: one week after the last week.':'Suggested: the latest week of your other district. Change it if different.'}</p>
+  <label>2. Cash held by the first route at the start</label><input id="sw_f" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}">
+  <div class="err" id="sw_e"></div>
+  <button class="pri" id="sw_go" style="width:100%;margin-top:10px">3. Start week</button></div>
+  <p class="sub" style="text-align:center">After this, Route order and Collect work for ${esc(sn.district||'this district')}.</p>`;
+  return head+`<main>${body}</main>`+home;
+}
+function bindStartWeek(){
+  const h=$('#shome');if(h)h.onclick=goHome;
+  const g=$('#sw_go');if(g)g.onclick=async()=>{const d=$('#sw_d').value.trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){$('#sw_e').textContent='Enter the date as YYYY-MM-DD, for example 2026-12-20';return}
+    S.weekSel=null;
+    if(await tryOp({type:'weekStart',week_date:d,first_route_opening:Number($('#sw_f').value)||0},'Week started')){S.sub=null;S.tab='collect';render();window.scrollTo(0,0)}
+    else $('#sw_e').textContent=S.toast||'Could not start the week'};
+}
 function bindOrder(){
   const oh=$('#ohome');if(oh)oh.onclick=goHome;
-  const os=$('#ostart');if(os)os.onclick=()=>{S.sub=null;render();window.scrollTo(0,0)};
+  const os=$('#ostart');if(os)os.onclick=()=>{S.sub='start';render();window.scrollTo(0,0)};
   document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
     const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
     [ids[i],ids[j]]=[ids[j],ids[i]];render()});
@@ -1122,11 +1158,11 @@ function dashboardView(){
   const lastTxt=s=>{if(!s)return'No entries';const t=s.slice(11,16);let h=Number(t.slice(0,2));const ap=h>=12?'pm':'am';h=h%12||12;return s.slice(8,10)+'.'+s.slice(5,7)+' · '+h+':'+t.slice(3,5)+' '+ap};
   const rows=trendData(sel);
   const cur=rows.find(r=>r.dt===S.trWk)||rows[rows.length-1];
+  // Slim district cards, pinned inside the top header so they stay on screen while the page scrolls.
   const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
     const isSel=sel===d.district_id,st=isSel?' sel':' dim';
-    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.customers} customers · ${d.routes} routes</span>
-    <span class="os sub">OUTSTANDING</span><span class="ov">&#8377;${inr(d.outstanding)}</span>
-    <div class="dkv"><div><span class="sub" style="margin:0">Closing balance</span><b>&#8377;${inr(d.closing)}</b></div><div><span class="sub" style="margin:0">${d.week_date?'Week '+fmtDate(d.week_date).slice(0,5):'Week'}</span><b>${d.week_date?(d.status==='closed'?'Closed':'Open'):'Not started'}</b></div><div><span class="sub" style="margin:0">Last entry</span><b>${lastTxt(d.last_entry)}</b></div></div></button>`}).join('');
+    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:14px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block;font-size:10px">${d.customers} customers · ${d.routes} routes</span>
+    <span class="dpo">&#8377;${inr(d.outstanding)} <i>outstanding</i></span></button>`}).join('');
   const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
     +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
@@ -1135,11 +1171,11 @@ function dashboardView(){
   const selIdx=Math.max(0,ds.findIndex(d=>d.district_id===sel)),dcol=DCOL[selIdx%DCOL.length];
   const tile=(id,k,bg,col,title,sub,wide)=>`<button data-qa="${id}" class="${wide?'wide':''}" style="border-top-color:${dcol}"><span class="ar">&rsaquo;</span><span class="ib" style="background:${bg}">${ic(k,col,24)}</span><b>${title}</b><p class="sub dn" style="color:${dcol}">${sub}</p></button>`;
   const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
-  return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
+  return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div>
+  ${ds.length?`<div class="dp">${cards}</div>`:''}</header>
   <main>
   <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="hlg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
-  <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts <span class="sub" style="font-weight:400">· tap to select, &rsaquo; to open</span></p>
-  ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Districts to add one.</div>'}
+  ${ds.length?'':'<div class="empty">No active district. Open Districts to add one.</div>'}
   <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
    <div class="trch">${chips}</div><p class="sub" style="margin:0 0 4px">Tap a chip to show or hide a line. Tap a week for its figures.</p>${trendSvg(rows)}<div class="sy" id="trtip" style="margin:6px 0 0;padding:7px 10px;border-radius:10px;font-size:12px;${rows.length>1?'':'display:none'}">${weekTip(cur)}</div></div>
   ${alerts}
