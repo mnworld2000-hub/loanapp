@@ -1153,7 +1153,7 @@ function excelPage(){
   const sn=S.snap;
   const xicon=`<span style="width:42px;height:42px;border-radius:13px;background:#EAF3DE;display:flex;align-items:center;justify-content:center;flex:none"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#3B6D11" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg></span>`;
   const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${xicon}<div><h1>Excel controls</h1><p class="sub">${esc(sn.district||'')} · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div></div></header>`;
-  return head+`<main>${excelBody()}</main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="xhome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+  return head+`<main>${S.user.role==='admin'&&navigator.onLine?impTop():''}${S.imp.report||S.imp.done?'':excelBody()}</main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="xhome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
 }
 function excelBody(){
   if(S.user.role!=='admin')return xlNote('Only admin can use the Excel controls.');
@@ -1206,6 +1206,85 @@ function excelBody(){
 
   <div class="card"><b>Prep list</b><p class="sub">Delete the rows marked x, carry the balance into Payable, clear the six weeks and reset Accounts. Use after the last week. It does not change F4, the highlight or Z4.</p>
   <button id="xl_prep" style="width:100%" ${x.busy?'disabled':''}>Run Prep list</button></div>`;
+}
+/* ---- One-time set-up from Excel: card, review, done (uses the same cards, buttons and warning box as the other Excel screens) ---- */
+S.imp=S.imp||{file:null,b64:'',report:null,opening:'',picks:{},busy:false,msg:'',done:null};
+function impTop(){
+  const m=S.imp;
+  if(m.done)return impDone();
+  if(m.report)return impReview();
+  return `<div class="card" style="border:2px solid var(--pri)"><b>Set up from Excel (one time)</b>
+  <p class="sub">Replaces everything in the app with the customers and balances in your workbook. Your Excel is not changed. A backup copy of the app data is made first.</p>
+  <input type="file" id="imp_f" accept=".xlsm,.xlsx" style="display:none">
+  <button class="pri" id="imp_c" style="width:100%;margin-top:8px" ${m.busy?'disabled':''}>${m.busy?'Reading the workbook…':'Choose workbook (.xlsm)'}</button>
+  ${m.msg?`<p class="sub" style="color:var(--bad);margin-top:8px">${esc(m.msg)}</p>`:''}</div>`;
+}
+function impReview(){
+  const m=S.imp,r=m.report,li=t=>`<div style="padding:5px 0">${t}</div>`;
+  const conf=(r.phone_conflicts||[]).map(c=>`<div style="padding:4px 0"><span style="font-size:13px">${esc(c.customer)} (${esc(c.sheet)}), phone ${esc(c.phone)}</span>
+    <select data-pk="${esc(c.id)}" style="margin-top:3px"><option value="">Do not add this number</option>${c.options.map(o=>`<option value="${esc(o.ref)}" ${m.picks[c.id]===o.ref?'selected':''}>${esc(o.label)}</option>`).join('')}</select></div>`).join('');
+  const warn=(r.warnings||[]).map(w=>li('&#9888; '+esc(w))).join('')
+    +((r.negatives||[]).length?li('&#9888; '+r.negatives.length+' customers have a negative balance, total '+inr(r.negatives.reduce((a,n)=>a+n.payable,0))+' ('+r.negatives.filter(n=>n.inactive).length+' Inactive'+(r.negatives.some(n=>!n.inactive)?', '+esc(r.negatives.filter(n=>!n.inactive).map(n=>n.name).join(', '))+' active':'')+'). The figures are kept.'):'')
+    +li('&#9888; After this nobody can sign in until you set the admin and staff PINs from the sheet menu (Collection app, Set or reset a PIN).');
+  return `<div class="card"><b>Review: Set up from Excel</b><p class="sub">Nothing is written until you approve.</p>
+  <div class="kv"><span>File</span><span>${esc(m.file||'')}</span></div>
+  <div class="kv"><span>First week</span><span>${fmtDate(r.first_week)}</span></div>
+  <div style="margin-top:8px"><div class="sub" style="margin:0 0 3px">Opening cash for ${fmtDate(r.first_week).slice(0,5)} (type it)</div>
+  <input class="amt" id="imp_o" inputmode="numeric" value="${esc(m.opening)}" placeholder="0" aria-label="Opening cash"></div>
+  <p class="sub" style="margin:12px 0 2px"><b>The app will</b></p>
+  ${li('1. Make a backup copy of the Sheet in your Drive, then clear all app data (loans, payments, weeks, users)')}
+  ${li('2. Create District 1 with '+r.routes.length+' routes: '+esc(r.routes.map(a=>a.name).join(', ')))}
+  ${li('3. Create '+fmtN(r.customers)+' customers with their balances (Rs '+inr(r.balance_total)+')')}
+  ${li('4. Mark '+r.inactive+' customers Inactive (last section of each sheet, and weekly 0). Their balance Rs '+inr(r.inactive_balance)+' is kept')}
+  ${li('5. Close '+(r.closed_zero+r.closed_x)+' loans ('+r.closed_zero+' with payable 0, '+r.closed_x+' marked x). Customers are kept')}
+  ${li('6. Add '+r.phones_ok+' phone numbers')}
+  ${li('7. Start week '+fmtDate(r.first_week)+', all cash, expense category Other')}
+  ${li('8. Create users admin and staff with no PIN')}
+  ${conf?`<p class="sub" style="margin:10px 0 2px"><b>Pick the customer for each shared phone number</b></p>${conf}`:''}
+  <div style="margin-top:10px;padding:8px;border-radius:8px;background:var(--warnbg);color:var(--warn)">${warn}</div>
+  ${m.msg?`<p class="sub" style="color:var(--bad);margin-top:8px">${esc(m.msg)}</p>`:''}
+  <p class="sub" style="margin-top:10px">A dated backup copy of the Sheet is kept first.</p>
+  <div class="row" style="gap:8px;margin-top:10px"><button id="imp_no" style="flex:1" ${m.busy?'disabled':''}>Cancel</button><button class="pri" id="imp_ok" style="flex:1" ${m.busy?'disabled':''}>${m.busy?'Working…':'Approve'}</button></div></div>`;
+}
+function impDone(){
+  const d=S.imp.done,chip=(t,c)=>`<span class="chip ${c||''}">${t}</span>`;
+  const okc=Math.abs(d.outstanding-d.expected_outstanding)<0.005;
+  return `<div class="card"><b>${d.all_ok?'Set up done':'Set up done, with differences'}</b><p class="sub">Checked against your Excel after saving.</p>
+  <div class="kv"><span>Customers created</span>${chip(fmtN(d.customers),'ok')}</div>
+  <div class="kv"><span>Listed in the app (open loans)</span>${chip(fmtN(d.listed),'ok')}</div>
+  <div class="kv"><span>Outstanding in the app</span>${chip('Rs '+inr(d.outstanding),okc?'ok':'bad')}</div>
+  <p class="sub" style="margin:2px 0 6px">The app counts only open loans with a balance above zero. Excel's own total of all balances is Rs ${inr(d.balance_total)}; the difference is the negative balances and the closed x loan.</p>
+  <div class="kv"><span>Inactive</span>${chip(fmtN(d.inactive))}</div>
+  <div class="kv"><span>Closed loans</span>${chip(fmtN(d.closed_zero+d.closed_x))}</div>
+  <div class="kv"><span>Phones added</span>${chip(fmtN(d.phones))}</div>
+  <div class="kv"><span>Week open</span>${chip(fmtDate(d.week).slice(0,5))}</div>
+  <div class="kv"><span>Opening cash</span>${chip('Rs '+inr(d.opening))}</div>
+  ${(d.failed||[]).length?`<div style="margin-top:8px;padding:8px;border-radius:8px;background:var(--badbg);color:var(--bad)">${d.failed.map(c=>'&#9888; '+esc(c.what)+': expected '+inr(c.want)+', found '+inr(c.got)).join('<br>')}</div>`:''}
+  <div style="margin-top:10px;padding:8px;border-radius:8px;background:var(--warnbg);color:var(--warn)">&#9888; Set the admin and staff PINs now: Sheet menu, Collection app, Set or reset a PIN. Then sign in again here.</div>
+  <p class="sub" style="margin-top:8px">Backup copy of the old data: ${esc(d.backup_name||'')} (in your Drive).</p>
+  <div class="row" style="gap:8px;margin-top:10px"><button id="imp_back" style="flex:1">Sign out</button></div></div>`;
+}
+function bindImport(){
+  const m=S.imp;
+  const c=$('#imp_c');
+  if(c){const f=$('#imp_f');c.onclick=()=>f.click();
+    f.onchange=async()=>{const file=f.files[0];if(!file)return;
+      m.busy=true;m.msg='';render();
+      try{const b64=await fileToB64(file);const j=await api('excelImportPreview',{name:file.name,b64:b64});m.file=file.name;m.b64=b64;m.report=j.report;m.picks={};m.opening=''}
+      catch(e){m.msg=e.message}
+      m.busy=false;render()}}
+  document.querySelectorAll('[data-pk]').forEach(s=>s.onchange=()=>{m.picks[s.dataset.pk]=s.value});
+  const o=$('#imp_o');if(o)o.oninput=()=>{m.opening=o.value};
+  const no=$('#imp_no');if(no)no.onclick=()=>{m.report=null;m.b64='';m.msg='';render()};
+  const ok=$('#imp_ok');if(ok)ok.onclick=async()=>{
+    const op=String(m.opening).replace(/[^\d.]/g,'');
+    if(op===''){m.msg='Type the opening cash first (0 if there is none).';render();return}
+    if(!confirm('This clears all app data and sets it up from the workbook. A backup copy is made first. Continue?'))return;
+    m.busy=true;m.msg='';render();
+    try{const j=await api('excelImportApply',{name:m.file,b64:m.b64,opening:Number(op),picks:m.picks});m.done=j;m.report=null;m.b64=''}
+    catch(e){m.msg=e.message}
+    m.busy=false;render()};
+  const bk=$('#imp_back');if(bk)bk.onclick=()=>{m.done=null;m.report=null;if(typeof logout==='function')logout();else location.reload()};
 }
 function reportHtml(r){
   const rows=(r.routes||[]).map(a=>`<div class="kv"><span>${esc(a.name)}</span><span>${a.matched} of ${a.excel_rows} match${a.excel_only.length||a.app_only.length?' <span style="color:var(--warn)">· '+(a.excel_only.length+a.app_only.length)+' differ</span>':''}</span></div>`).join('');
@@ -1265,6 +1344,7 @@ function fileToB64(f){return new Promise((res,rej)=>{const r=new FileReader();r.
 function xlReview(req){xlRun('review',async()=>{const j=await api('excelPreview',req);S.xl.review={req:req,report:j.report}})}
 function bindExcel(){
   const xh=$('#xhome');if(xh)xh.onclick=goHome;
+  bindImport();
   const c=$('#xl_c');if(c){const f=$('#xl_f');c.onclick=()=>f.click();f.onchange=()=>{const file=f.files[0];if(!file)return;
     xlRun('connect',async()=>{const b64=await fileToB64(file);const j=await api('excelConnect',{name:file.name,b64:b64,week:S.snap.week_date});S.xl.report=j.report;S.xl.status=j.status;if(!j.ok)S.xl.msg=j.error||'The workbook did not pass the checks';else{S.xl.report=null;toast('Excel connected')}})}}
   const wk=S.snap.week_date;
