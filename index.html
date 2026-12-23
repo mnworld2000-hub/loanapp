@@ -141,7 +141,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=24"></script>
+<script src="shared.js?v=25"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -302,6 +302,7 @@ function render(){
   const closed=wk&&wk.status==='closed';
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
   if(S.home){a.innerHTML=dashboardView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindDashboard();return}
+  if(S.tab==='queue'){a.innerHTML=queuePage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindQueue();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
   <header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="gohome" aria-label="Back to dashboard">&larr; Home</button><div style="min-width:0"><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')} · ${esc(sn.district||'')}</h1>
@@ -617,15 +618,53 @@ function opLabel(o){
     case 'weekReopen':return['Reopen week '+fmtDate(o.week_date),''];
   }return[o.type,''];
 }
-function queueView(){
-  const head=`<div style="margin-bottom:10px"><button class="pri" id="sy">${S.busy?'Syncing…':'Sync now'}</button></div>`;
-  if(!S.queue.length)return`<div class="empty">Nothing waiting. Everything is synced.</div><div style="text-align:center">${head}</div>`;
-  return head+S.queue.map(o=>{const[a,b]=opLabel(o);return`<div class="card"><div class="row"><div><p class="nm">${esc(a)}</p>
-  <p class="sub">${esc(b)}${b?' · ':''}${esc(o.client_time)}</p>${o.failed?`<p class="sub" style="color:var(--bad)">${esc(o.failed)}</p>`:(S.localErr&&S.localErr[o.entry_id]?`<p class="sub" style="color:var(--warn)">Not applied on this phone: ${esc(S.localErr[o.entry_id])}. The server will decide.</p>`:'')}</div>
-  <button class="sm" data-d="${o.entry_id}">Remove</button></div></div>`}).join('');
+/* ---- queue: one common list for all districts ---- */
+const QG=['districtAdd','districtEdit','categoryAdd','categoryRemove'];
+function opDist(o){
+  const db=S.db;let rid=o.route_id;
+  if(db){
+    if(!rid&&o.loan_id){const l=db.loans.find(x=>x.loan_id===o.loan_id);if(l)rid=l.route_id}
+    if(!rid&&o.target_entry_id){const p=db.payments.find(x=>x.entry_id===o.target_entry_id);const l=p&&db.loans.find(x=>x.loan_id===p.loan_id);if(l)rid=l.route_id}
+    if(rid){const r=db.routes.find(x=>x.route_id===rid);if(r)return r.district_id||'D1'}
+  }
+  return o.district_id||'';
 }
-function bindQueue(){const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
-  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this entry? It will not be saved.'))return;await qDel(b.dataset.d);await refreshQueue();rebuild();render()})}
+function distTag(id){
+  if(!id)return'';
+  const ds=S.dash||[];let i=ds.findIndex(d=>d.district_id===id),nm=i>=0?ds[i].name:'';
+  if(i<0){const all=(S.db&&S.db.districts)||[];i=all.findIndex(d=>d.district_id===id);if(i>=0)nm=all[i].name}
+  if(i<0)return'';
+  return`<span style="background:${DCOL[i%DCOL.length]};color:#fff;padding:1px 8px;border-radius:6px;margin-left:4px;font-size:11px">${esc(nm)}</span>`;
+}
+function queueRow(o,rej){
+  const[a,b]=opLabel(o),t=String(o.client_time||'').slice(11,16);
+  const tag=QG.includes(o.type)?'':distTag(opDist(o));
+  const sub=`<p class="sub" style="${rej?'color:var(--bad)':''}">${esc(b)}${b?' · ':''}${esc(t)}${tag}</p>`;
+  if(rej)return`<div class="card" style="border:2px solid var(--bad);background:var(--badbg)"><p class="nm" style="color:var(--bad)">${esc(a)}</p>${sub}<p class="sub" style="color:var(--bad);font-size:13px;margin:4px 0 8px">${esc(o.failed)}</p><div style="display:flex;gap:6px"><button class="sm" data-retry="${esc(o.entry_id)}">Try again</button><button class="sm" data-d="${esc(o.entry_id)}">Remove</button></div></div>`;
+  const warn=S.localErr&&S.localErr[o.entry_id]?`<p class="sub" style="color:var(--warn)">Not applied on this phone: ${esc(S.localErr[o.entry_id])}. The server will decide.</p>`:'';
+  return`<div class="card"><div class="row"><div style="min-width:0"><p class="nm">${esc(a)}</p>${sub}${warn}</div><button class="sm" data-d="${esc(o.entry_id)}">Remove</button></div></div>`;
+}
+function queuePage(){
+  const wait=S.queue.filter(o=>!o.failed),rej=S.queue.filter(o=>o.failed);
+  const ls=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+  const chips=(wait.length?`<span class="chip warn">${wait.length} waiting</span>`:'')+(rej.length?` <span class="chip bad">${rej.length} rejected</span>`:'');
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="qback">&larr; Back</button><div><h1>Queue</h1><p class="sub">All districts · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div><div>${chips}</div></div></header>`;
+  const syncBtn=`<button class="pri" id="sy" ${S.queue.length?'style="width:100%"':'style="margin-top:12px;padding:8px 22px"'}>${S.busy?'Syncing…':'Sync all districts'}</button>`;
+  let body;
+  if(!S.queue.length)body=`<div style="text-align:center;padding:26px 12px"><div style="width:46px;height:46px;border-radius:23px;background:#E1F5EE;color:#0F6E56;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:22px">&#10003;</div><b>Nothing waiting</b><p class="sub">Everything is synced${ls?' · '+esc(ls):''}</p>${syncBtn}</div>`;
+  else body=syncBtn+`<p class="sub" style="text-align:center;margin:4px 0 12px">${ls?'Last synced '+esc(ls):'Not synced yet'}</p>`
+    +(wait.length?`<p style="margin:0 2px 6px;font-size:12px;font-weight:600;color:var(--warn)">Waiting to upload (${wait.length})</p>`+wait.map(o=>queueRow(o,false)).join(''):'')
+    +(rej.length?`<p style="margin:10px 2px 6px;font-size:12px;font-weight:600;color:var(--bad)">Rejected (${rej.length})</p>`+rej.map(o=>queueRow(o,true)).join(''):'');
+  return head+`<main>${body}</main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="qhome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+}
+function queueView(){return queuePage()}
+function bindQueue(){
+  const s=$('#sy');if(s)s.onclick=()=>syncNow(true);
+  const bk=$('#qback');if(bk)bk.onclick=()=>history.back();
+  const hm=$('#qhome');if(hm)hm.onclick=goHome;
+  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this entry? It will not be saved.'))return;await qDel(b.dataset.d);await refreshQueue();rebuild();render()});
+  document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=async()=>{const o=S.queue.find(x=>x.entry_id===b.dataset.retry);if(!o)return;delete o.failed;await qPut(o);await refreshQueue();rebuild();render();syncNow(true)});
+}
 
 /* ---- more ---- */
 function moreView(){
@@ -949,7 +988,8 @@ const ICONS={
  order:'<path d="M3 7h13M3 12h9M3 17h13M19 5v14M16 16l3 3 3-3"/>',
  excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
- out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
+ out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+ home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>'
 };
 const ic=(k,c,sz)=>`<svg width="${sz||24}" height="${sz||24}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
 const LOGO='<svg width="42" height="42" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#185FA5"/><circle cx="20" cy="20" r="11" fill="none" stroke="#FAC775" stroke-width="2.5"/><path d="M15 14h10M15 18h10M16 14c5 0 5 7 0 7h-1l6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
