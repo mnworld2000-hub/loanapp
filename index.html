@@ -1178,7 +1178,7 @@ function bindDashboard(){
     if(k==='maint'||k==='cats'){S.hs=k;render();window.scrollTo(0,0);return}
     if(k==='report'){toast('Report: coming soon');return}
     if(k==='loan')return go('New loan',id=>{switchDist(id,true);S.home=false;S.tab='collect';S.nlPick=true;render();newLoanModal()});
-    if(k==='exp')return go('Expenses',id=>{switchDist(id,true);S.home=false;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)});
+    if(k==='exp'){S.hs='cats';render();window.scrollTo(0,0);return}
     if(k==='order')return go('Route order',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='order';render();window.scrollTo(0,0)});
     if(k==='excel')return go('Excel controls',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='excel';S.xl.status=null;render();window.scrollTo(0,0)});
   });
@@ -1192,13 +1192,18 @@ function catChips(){
   if(!cs.length)return`<p class="sub" style="margin:6px 0">${S.user.role==='admin'?'No categories yet. Add them from the dashboard (Expenses &gt; Categories).':'No categories yet.'}</p>`;
   return`<div class="catc" id="x_c">${cs.map(c=>`<button type="button" data-cat="${esc(c.name)}" class="${S.xcat===c.name?'on':''}">${esc(c.name)}</button>`).join('')}</div>`;
 }
+/* The Expenses page (opened from the Expenses tile): enter expenses for the selected district, and manage the shared categories. */
 function catsView(){
-  const cs=activeCats();
+  const cs=activeCats(),admin=S.user.role==='admin',sel=selId();
+  const ds=S.dash||[],i=Math.max(0,ds.findIndex(x=>x.district_id===sel)),dd=ds[i]||{name:''};
+  let wkExp=0;try{const cb=cashBook_(S.db,dd.week_date,dd.district_id);if(cb)wkExp=cb.totals.expense}catch(e){}
   const cicon=`<span style="width:42px;height:42px;border-radius:13px;background:#FAECE7;display:flex;align-items:center;justify-content:center;flex:none">${ic('exp','#993C1D',26)}</span>`;
-  return`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${cicon}<div><h1>Expense categories</h1><p class="sub">All districts · ${esc(S.user.name)}</p></div></div></div></header><main>
-  <p class="sub" style="margin:0 2px 10px">One list for all districts. Removing a category hides it from new expenses. Old expenses keep their category.</p>
-  <div class="card"><div class="row"><input id="c_n" placeholder="New category, e.g. Petrol" style="flex:1"><button class="pri" id="c_a">Add</button></div><div class="err" id="c_e"></div></div>
-  ${cs.length?cs.map(c=>`<div class="card"><div class="row"><b>${esc(c.name)}</b><button class="sm" data-rm="${esc(c.cat_id)}">Remove</button></div></div>`).join(''):'<div class="empty">No categories yet.</div>'}</main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="mback" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+  return`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${cicon}<div><h1>Expenses</h1><p class="sub">${esc(dd.name)} · this week &#8377;${inr(wkExp)}${S.online?'':' · Offline'}</p></div></div></div></header><main>
+  <button id="x_go" style="width:100%;background:#993C1D;border-color:#993C1D;color:#fff;font-weight:600;padding:13px;border-radius:14px;margin-bottom:12px">Enter expenses for ${esc(dd.name)} &rsaquo;</button>
+  <p style="margin:2px 2px 6px;font-size:12px;font-weight:600;color:var(--mut)">EXPENSE CATEGORIES · SHARED BY ALL DISTRICTS</p>
+  ${admin?`<div class="card"><div class="row"><input id="c_n" placeholder="New category, e.g. Petrol" style="flex:1"><button class="pri" id="c_a">Add</button></div><div class="err" id="c_e"></div></div>`:'<p class="sub" style="margin:0 2px 8px">Only admin can add or remove categories.</p>'}
+  ${cs.length?`<div class="card" style="padding:2px 12px">${cs.map(c=>`<div class="row" style="padding:9px 0;border-bottom:.5px solid var(--bd)"><b>${esc(c.name)}</b>${admin?`<button class="sm" data-rm="${esc(c.cat_id)}">Remove</button>`:''}</div>`).join('')}</div>`:'<div class="empty">No categories yet.</div>'}
+  <p class="sub" style="margin:6px 2px 12px">Removing hides a category from new expenses. Old expenses keep theirs.</p></main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="mback" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
 }
 
 /* ============ maintenance: districts and routes (admin) ============ */
@@ -1223,7 +1228,6 @@ function maintView(){
   <div class="card" style="padding:2px 12px">${routes||'<p class="sub" style="padding:8px 0">No routes yet.</p>'}</div>
   <button data-ra="${esc(d.district_id)}" style="width:100%;margin-bottom:12px;border:1.5px dashed ${dcol};color:${dcol};background:none;padding:10px">+ Add route to ${esc(d.name)}</button>
   <p style="margin:6px 2px 6px;font-size:12px;font-weight:600;color:var(--mut)">FOR ALL DISTRICTS</p>
-  <div class="card"><div class="row"><span><b>Expense categories</b><br><span class="sub">One shared list · ${activeCats().length} categories</span></span><button class="sm" data-qa="cats">Open</button></div></div>
   <div class="card"><div class="row"><span><b>Add district</b><br><span class="sub">Now ${ds.length} district${ds.length===1?'':'s'}</span></span><button class="sm" id="m_ad">+ Add</button></div></div></main>`+home;
 }
 function askText(title,label,val,okLabel){
@@ -1237,7 +1241,7 @@ function askText(title,label,val,okLabel){
 }
 function bindMaint(){
   const back=$('#mback');if(back)back.onclick=()=>{S.hs=null;render();window.scrollTo(0,0)};
-  document.querySelectorAll('[data-qa="cats"]').forEach(b=>b.onclick=()=>{S.hs='cats';render();window.scrollTo(0,0)});
+  const xg=$('#x_go');if(xg)xg.onclick=()=>{const id=selId();if(!id)return;switchDist(id,true);S.home=false;S.hs=null;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)};
   const db=S.db||{};
   const ad=$('#m_ad');if(ad)ad.onclick=async()=>{const n=await askText('Add district','District name','','Add');if(n)await tryOp({type:'districtAdd',name:n},'District added')};
   document.querySelectorAll('[data-dn]').forEach(b=>b.onclick=async()=>{const d=db.districts.find(x=>x.district_id===b.dataset.dn);const n=await askText('Rename district','District name',d.name);if(n&&n!==d.name)await tryOp({type:'districtEdit',district_id:d.district_id,name:n},'District renamed')});
