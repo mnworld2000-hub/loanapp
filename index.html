@@ -706,7 +706,7 @@ function moreView(){
   return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
   <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
   ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
-  <p class="sub" style="margin:14px 2px 6px">Admin tools such as Route order, Excel controls and Maintenance are on the dashboard (Home).</p>
+  <p class="sub" style="margin:14px 2px 6px">Admin tools such as Route order, Excel controls and Districts are on the dashboard (Home).</p>
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
 function subHeader(title,note){return`<div class="row" style="margin-bottom:8px"><button class="sm" id="subback">&larr; Back</button></div>${note?`<p class="sub" style="margin:0 2px 10px">${note}</p>`:''}`}
@@ -719,7 +719,7 @@ function orderPage(){
 }
 function orderCard(){
   const sn=S.snap,cb=sn.cashbook,wk=sn.weeks.find(w=>w.week_date===sn.week_date);
-  if(!cb)return'';
+  if(!cb)return`<div style="text-align:center;padding:26px 12px"><div style="width:46px;height:46px;border-radius:23px;background:#FAEEDA;color:#854F0B;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:600">!</div><b>No week started yet</b><p class="sub">The route order is saved for a week. Start a week for ${esc(sn.district||'this district')} first, then come back here.</p>${S.user.role==='admin'?`<button class="pri" id="ostart" style="width:100%;margin-top:12px">Start a week</button>`:`<p class="sub">Ask admin to start a week.</p>`}</div>`;
   const open=wk&&wk.status==='open',admin=S.user.role==='admin';
   const cur=sn.routes.map(r=>r.route_id);
   if(!S.ordDraft||S.ordDraft.week!==sn.week_date)S.ordDraft={week:sn.week_date,ids:cur.slice()};
@@ -750,6 +750,7 @@ function bindMore(){
 
 function bindOrder(){
   const oh=$('#ohome');if(oh)oh.onclick=goHome;
+  const os=$('#ostart');if(os)os.onclick=()=>{S.sub=null;render();window.scrollTo(0,0)};
   document.querySelectorAll('[data-up],[data-dn]').forEach(b=>b.onclick=()=>{
     const ids=S.ordDraft.ids,i=Number(b.dataset.up!==undefined?b.dataset.up:b.dataset.dn),j=b.dataset.up!==undefined?i-1:i+1;
     [ids[i],ids[j]]=[ids[j],ids[i]];render()});
@@ -1044,6 +1045,7 @@ const ICONS={
  order:'<path d="M3 7h13M3 12h9M3 17h13M19 5v14M16 16l3 3 3-3"/>',
  excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
  report:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>'
@@ -1137,7 +1139,7 @@ function dashboardView(){
   <main>
   <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="hlg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
   <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts <span class="sub" style="font-weight:400">· tap to select, &rsaquo; to open</span></p>
-  ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
+  ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Districts to add one.</div>'}
   <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
    <div class="trch">${chips}</div><p class="sub" style="margin:0 0 4px">Tap a chip to show or hide a line. Tap a week for its figures.</p>${trendSvg(rows)}<div class="sy" id="trtip" style="margin:6px 0 0;padding:7px 10px;border-radius:10px;font-size:12px;${rows.length>1?'':'display:none'}">${weekTip(cur)}</div></div>
   ${alerts}
@@ -1147,7 +1149,7 @@ function dashboardView(){
    ${admin?tile('order','order','#EEEDFE','#534AB7','Route order',esc(selName)):''}
    ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls',esc(selName)):''}
    ${tile('report','report','#E1F5EE','#0F6E56','Report',esc(selName))}
-   ${admin?tile('maint','gear','#FAEEDA','#854F0B','Maintenance','Districts, routes, expense categories',1).replace('class="sub dn" style="color:'+dcol+'"','class="sub"'):''}
+   ${admin?tile('maint','pin','#FAEEDA','#854F0B','Districts','Manage districts and routes',1).replace('class="sub dn" style="color:'+dcol+'"','class="sub"'):''}
   </div>
   <div class="sy"><div><span class="sub" style="margin:0">Last sync</span><div style="font-size:13px;font-weight:600">${esc(syncTxt)}</div></div>${(pend||fail)?`<button class="chip ${fail?'bad':'warn'}" data-go="queue" style="cursor:pointer">${pend?pend+' waiting to upload':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</button>`:'<span class="chip ok">Up to date</span>'}</div></main>
   <nav class="hbar"><button class="on">${ic('collect','#085041',20)}Home</button><button data-go="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button><button id="lo">${ic('out','currentColor',20)}Sign out</button></nav>`;
@@ -1209,15 +1211,15 @@ function catsView(){
 /* ============ maintenance: districts and routes (admin) ============ */
 function maintView(){
   const db=S.db||{},ds=db.districts||[],rs=db.routes||[];
-  if(S.user.role!=='admin')return`<header><div class="row"><button class="sm" id="mback">&larr; Home</button></div></header><main><div class="empty">Only admin can use Maintenance.</div></main>`;
+  if(S.user.role!=='admin')return`<header><div class="row"><button class="sm" id="mback">&larr; Home</button></div></header><main><div class="empty">Only admin can manage districts.</div></main>`;
   const loansOn=rid=>db.loans.filter(l=>l.route_id===rid&&l.status==='open').length;
   // Only the district selected on the dashboard is shown. Categories and Add district are shared, so they sit apart.
   const sel=selId(),i=Math.max(0,ds.findIndex(x=>x.district_id===sel)),d=ds[i]||ds[0];
   const mine=d?rs.filter(r=>(r.district_id||'D1')===d.district_id):[];
   const dcol=DCOL[i%DCOL.length],nOn=mine.filter(r=>isOn_(r.active)).length;
   const nCust=d?db.loans.filter(l=>l.status==='open'&&mine.some(r=>r.route_id===l.route_id)).length:0;
-  const gear=`<span style="width:42px;height:42px;border-radius:13px;background:#FAEEDA;display:flex;align-items:center;justify-content:center;flex:none">${ic('gear','#854F0B',26)}</span>`;
-  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${gear}<div><h1>Maintenance</h1><p class="sub">${esc(d?d.name:'')} · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div><span class="chip ok">${nOn} routes active</span></div></header>`;
+  const gear=`<span style="width:42px;height:42px;border-radius:13px;background:#FAEEDA;display:flex;align-items:center;justify-content:center;flex:none">${ic('pin','#854F0B',26)}</span>`;
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${gear}<div><h1>Districts</h1><p class="sub">${esc(d?d.name:'')} · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div><span class="chip ok">${nOn} routes active</span></div></header>`;
   const home=`<nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="mback" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
   if(!d)return head+`<main><div class="empty">No district yet.</div><button class="pri" id="m_ad" style="width:100%">+ Add district</button></main>`+home;
   const routes=mine.map(r=>`<div class="row" style="padding:9px 0;border-bottom:.5px solid var(--bd);${isOn_(r.active)?'':'opacity:.65'}"><div><b>${esc(r.name)}</b><p class="sub" style="margin:0">${loansOn(r.route_id)} open loans</p></div><span style="flex:none"><button class="sm" data-rn="${esc(r.route_id)}">Rename</button> <button class="tg ${isOn_(r.active)?'on':'off'}" data-rt="${esc(r.route_id)}">${isOn_(r.active)?'Active':'Inactive'}</button></span></div>`).join('');
