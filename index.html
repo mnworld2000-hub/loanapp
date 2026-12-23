@@ -89,7 +89,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=15"></script>
+<script src="shared.js?v=16"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -149,26 +149,39 @@ async function refreshQueue(){
 }
 
 /* ============ sync ============ */
+/* Quiet background sync: the phone copy is always used first; the server is updated
+   a few seconds after a save and refreshed every few minutes. The screen is only redrawn
+   if something actually changed (and never while you are typing). */
+let lastSync=0,syncTimer=null;
+const SYNC_EVERY=3*60*1000, SYNC_AFTER_SAVE=5000, SYNC_MIN_GAP=60*1000;
+const sigOf=d=>{if(!d)return'';const o=Object.assign({},d);delete o.server_time;return JSON.stringify(o)};
+const typing=()=>{const a=document.activeElement;return !!a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)};
+function scheduleSync(ms){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(navigator.onLine)syncNow(false)},ms)}
 async function syncNow(manual){
   if(!S.token)return;
   if(S.busy){S.again++;return}
   await refreshQueue();
   const ops=S.queue.filter(o=>!o.failed);
-  S.busy=true;render();
-  let ok=false;
+  S.busy=true;if(manual)render();
+  let ok=false,changed=false,bad=0;
   try{
+    const before=S.sig||sigOf(S.data);
     const j=await api('sync',{ops});
     const byId={};(j.results||[]).forEach(r=>byId[r.entry_id]=r);
     for(const o of ops){const r=byId[o.entry_id];
       if(r&&r.ok)await qDel(o.entry_id);
       else if(r){o.failed=r.error||'Rejected';await qPut(o)}}
-    S.data=j.data;await kvSet('data',S.data);ok=true;
-    const bad=(await qAll()).filter(o=>o.failed).length;
-    toast(bad?bad+' entries were rejected. Check the Queue.':(ops.length?'Synced '+ops.length+' entries':'Up to date'));
+    S.sig=sigOf(j.data);changed=S.sig!==before;
+    S.data=j.data;await kvSet('data',S.data);ok=true;lastSync=Date.now();
+    bad=(await qAll()).filter(o=>o.failed).length;
   }catch(e){ if(manual)toast(e.message||'Could not reach the server') }
-  S.busy=false;await refreshQueue();rebuild();render();
-  if(ok&&S.again>0&&S.queue.some(o=>!o.failed)){S.again=0;syncNow(false)}else S.again=0;
+  S.busy=false;
+  if(ok&&(changed||ops.length||manual)){await refreshQueue();rebuild()}
+  if(ok&&(manual||bad))toast(bad?bad+' entries were rejected. Check the Queue.':(ops.length?'Synced '+ops.length+' entries':'Up to date'));
+  else if(manual||(ok&&(changed||ops.length))){ if(typing()&&!manual)S.stale=true; else render() }
+  if(ok&&S.again>0&&S.queue.some(o=>!o.failed)){S.again=0;scheduleSync(SYNC_AFTER_SAVE)}else S.again=0;
 }
+setInterval(()=>{if(!document.hidden&&navigator.onLine&&S.token&&!S.busy)syncNow(false)},SYNC_EVERY);
 function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{S.toast='';render()},3200)}
 
 /* ============ auth ============ */
@@ -187,7 +200,7 @@ async function addOp(op){
   if(!op.week_date)op.week_date=S.snap.week_date;
   applyOp_(clone(S.db),op,S.user,op.client_time);
   await qPut(op);await refreshQueue();rebuild();render();
-  if(navigator.onLine)syncNow(false);
+  if(navigator.onLine)scheduleSync(SYNC_AFTER_SAVE);
 }
 async function tryOp(op,okMsg){
   try{await addOp(op);toast(navigator.onLine?okMsg:okMsg+'. Saved on this phone, it will upload when you have signal');return true}
@@ -214,6 +227,7 @@ window.addEventListener('popstate',e=>{
   navLast=st.k;render();
 });
 function render(){
+  S.stale=false;
   navSync();
   const a=$('#app');
   if(!S.user||!S.token&&!S.data){a.innerHTML=loginView();bindLogin();return}
@@ -795,7 +809,7 @@ function bindExcel(){
 /* ============ boot ============ */
 window.addEventListener('online',()=>{S.online=true;render();syncNow(false)});
 window.addEventListener('offline',()=>{S.online=false;render()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)syncNow(false)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine&&Date.now()-lastSync>SYNC_MIN_GAP)syncNow(false)});
 (async()=>{
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   const a=await kvGet('auth'),d=await kvGet('data');
