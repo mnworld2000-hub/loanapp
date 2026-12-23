@@ -1194,15 +1194,11 @@ function catChips(){
   if(!cs.length)return`<p class="sub" style="margin:6px 0">${S.user.role==='admin'?'No categories yet. Add them from the dashboard (Expenses &gt; Categories).':'No categories yet.'}</p>`;
   return`<div class="catc" id="x_c">${cs.map(c=>`<button type="button" data-cat="${esc(c.name)}" class="${S.xcat===c.name?'on':''}">${esc(c.name)}</button>`).join('')}</div>`;
 }
-/* The Expenses page (opened from the Expenses tile): enter expenses for the selected district, and manage the shared categories. */
+/* The expense categories page (opened from the Expenses tile): ONE list for all districts. No district is shown here. */
 function catsView(){
-  const cs=activeCats(),admin=S.user.role==='admin',sel=selId();
-  const ds=S.dash||[],i=Math.max(0,ds.findIndex(x=>x.district_id===sel)),dd=ds[i]||{name:''};
-  let wkExp=0;try{const cb=cashBook_(S.db,dd.week_date,dd.district_id);if(cb)wkExp=cb.totals.expense}catch(e){}
+  const cs=activeCats(),admin=S.user.role==='admin';
   const cicon=`<span style="width:42px;height:42px;border-radius:13px;background:#FAECE7;display:flex;align-items:center;justify-content:center;flex:none">${ic('exp','#993C1D',26)}</span>`;
-  return`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${cicon}<div><h1>Expenses</h1><p class="sub">${esc(dd.name)} · this week &#8377;${inr(wkExp)}${S.online?'':' · Offline'}</p></div></div></div></header><main>
-  <button id="x_go" style="width:100%;background:#993C1D;border-color:#993C1D;color:#fff;font-weight:600;padding:13px;border-radius:14px;margin-bottom:12px">Enter expenses for ${esc(dd.name)} &rsaquo;</button>
-  <p style="margin:2px 2px 6px;font-size:12px;font-weight:600;color:var(--mut)">EXPENSE CATEGORIES · SHARED BY ALL DISTRICTS</p>
+  return`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${cicon}<div><h1>Expense categories</h1><p class="sub">One list for all districts · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div></div></header><main>
   ${admin?`<div class="card"><div class="row"><input id="c_n" placeholder="New category, e.g. Petrol" style="flex:1"><button class="pri" id="c_a">Add</button></div><div class="err" id="c_e"></div></div>`:'<p class="sub" style="margin:0 2px 8px">Only admin can add or remove categories.</p>'}
   ${cs.length?`<div class="card" style="padding:2px 12px">${cs.map(c=>`<div class="row" style="padding:9px 0;border-bottom:.5px solid var(--bd)"><b>${esc(c.name)}</b>${admin?`<button class="sm" data-rm="${esc(c.cat_id)}">Remove</button>`:''}</div>`).join('')}</div>`:'<div class="empty">No categories yet.</div>'}
   <p class="sub" style="margin:6px 2px 12px">Removing hides a category from new expenses. Old expenses keep theirs.</p></main><nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="mback" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
