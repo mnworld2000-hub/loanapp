@@ -151,10 +151,13 @@ function snapshot_(db, week, user, did) {
   const lastWeek = dweeks.length ? dweeks[dweeks.length - 1].week_date : '';
   const openWeek = dweeks.filter(function (w) { return w.status !== 'closed'; })[0];
   week = week || (openWeek ? openWeek.week_date : lastWeek);
+  // A week before the district's latest one is shown "as of" that week: balances count only payments up to it,
+  // and only loans that had started by then are listed. The latest week behaves exactly as before.
+  const past = !!(week && lastWeek && week < lastWeek);
   const paidAll = {}, paidWeek = {}, weekEntries = {}, reversed = {};
   db.payments.forEach(function (p) { if (p.reverses_entry_id) reversed[p.reverses_entry_id] = 1; });
   db.payments.forEach(function (p) {
-    paidAll[p.loan_id] = (paidAll[p.loan_id] || 0) + p.amount;
+    if (!past || p.week_date <= week) paidAll[p.loan_id] = (paidAll[p.loan_id] || 0) + p.amount;
     if (p.week_date === week) {
       paidWeek[p.loan_id] = (paidWeek[p.loan_id] || 0) + p.amount;
       if (p.amount > 0 && !reversed[p.entry_id]) (weekEntries[p.loan_id] = weekEntries[p.loan_id] || []).push({ id: p.entry_id, amount: p.amount, mode: p.mode, by: p.entered_by, at: p.entered_at });
@@ -163,7 +166,12 @@ function snapshot_(db, week, user, did) {
   const after = db.settings.overdue_after_weeks;
   const routeOn = {};
   db.routes.forEach(function (r) { if (distOf_(r) === did && isOn_(r.active)) routeOn[r.route_id] = 1; });
-  const loans = db.loans.filter(function (l) { return l.status === 'open' && routeOn[l.route_id]; }).map(function (l) {
+  const loans = db.loans.filter(function (l) {
+    if (!routeOn[l.route_id]) return false;
+    if (!past) return l.status === 'open';
+    if (l.start_date && l.start_date > week) return false;                 // not given yet in that week
+    return l.status === 'open' || round2_(l.payable - (paidAll[l.loan_id] || 0)) > 0.009;   // closed later, but still owing then
+  }).map(function (l) {
     const bal = round2_(l.payable - (paidAll[l.loan_id] || 0));
     const el = weeksElapsed_(week || lastWeek, l.start_date);
     return { loan_id: l.loan_id, route_id: l.route_id, customer: l.customer, agent: l.agent, phones: phonesOf_(l), weekly_amt: l.weekly_amt,
