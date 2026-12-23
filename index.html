@@ -1339,6 +1339,18 @@ function weeksCard(sel,d){
     return`<button type="button" class="wk${dt===cur?' on':''}" data-dw="${dt}" aria-label="Week ${fmtDate(dt)}"><span>${wd}</span><b>${dt.slice(8,10)}.${dt.slice(5,7)}</b></button>`}).join('');
   return`<div class="wkc"><div class="wkh"><span class="wki">${ic('cal','#fff',18)}</span><b>Weeks</b></div>${dates.length?`<div class="wkw"><div class="wkr">${chips}</div></div>`:'<p class="sub" style="margin:6px 0 0">No weeks started for this district yet.</p>'}</div>`;
 }
+/* Customers and outstanding balance of a district as of a week: loans started by then, minus payments up to that week.
+   For the district's current week this equals the server figure, so the numbers agree. */
+function asOfWeek(d,wk){
+  if(!wk||wk===d.week_date)return{customers:d.customers,outstanding:d.outstanding};
+  const db=S.db||{},on={};
+  (db.routes||[]).forEach(r=>{if((r.district_id||'D1')===d.district_id&&isOn_(r.active))on[r.route_id]=1});
+  const paid={};(db.payments||[]).forEach(p=>{if(p.week_date<=wk)paid[p.loan_id]=(paid[p.loan_id]||0)+p.amount});
+  let n=0,out=0;
+  (db.loans||[]).forEach(l=>{if(!on[l.route_id]||(l.start_date&&l.start_date>wk))return;
+    const bal=round2_(l.payable-(paid[l.loan_id]||0));if(bal>0.009){n++;out+=bal}});
+  return{customers:n,outstanding:round2_(out)};
+}
 function dashboardView(){
   if(S.hs==='maint')return maintView();
   if(S.hs==='cats')return catsView();
@@ -1362,9 +1374,9 @@ function dashboardView(){
   const cur=rows.find(r=>r.dt===S.trWk)||rows.find(r=>r.dt===vw)||rows[rows.length-1];
   // Slim district cards, pinned inside the top header so they stay on screen while the page scrolls.
   const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
-    const isSel=sel===d.district_id,st=isSel?' sel':' dim';
-    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:14px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block;font-size:10px">${d.customers} customers · ${d.routes} routes</span>
-    <span class="dpo">&#8377;${inr(d.outstanding)} <i>outstanding</i></span></button>`}).join('');
+    const isSel=sel===d.district_id,st=isSel?' sel':' dim',af=asOfWeek(d,viewWeek(d.district_id));
+    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:14px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block;font-size:10px">${af.customers} customers · ${d.routes} routes</span>
+    <span class="dpo">&#8377;${inr(af.outstanding)} <i>outstanding</i></span></button>`}).join('');
   const dbl=scope.filter(d=>d._dbl>0),od=odN,pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d._dbl} possible ${d._dbl===1?'double':'doubles'} · ${esc(d.name)}${vw?' · wk '+fmtDate(vw).slice(0,5):''}</span><span>Check &rsaquo;</span></button>`).join('')
     +(od?`<button class="al a" data-d="${esc((scope.find(d=>d._od)||scope[0]).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
