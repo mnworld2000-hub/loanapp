@@ -1229,8 +1229,7 @@ function maintView(){
   <p style="margin:12px 2px 6px;font-size:12px;font-weight:600;color:var(--mut)">ROUTES IN ${esc(d.name).toUpperCase()}</p>
   <div class="card" style="padding:2px 12px">${routes||'<p class="sub" style="padding:8px 0">No routes yet.</p>'}</div>
   <button data-ra="${esc(d.district_id)}" style="width:100%;margin-bottom:12px;border:1.5px dashed ${dcol};color:${dcol};background:none;padding:10px">+ Add route to ${esc(d.name)}</button>
-  <p style="margin:6px 2px 6px;font-size:12px;font-weight:600;color:var(--mut)">FOR ALL DISTRICTS</p>
-  <div class="card"><div class="row"><span><b>Add district</b><br><span class="sub">Now ${ds.length} district${ds.length===1?'':'s'}</span></span><button class="sm" id="m_ad">+ Add</button></div></div></main>`+home;
+  </main>`+home;
 }
 function askText(title,label,val,okLabel){
   return new Promise(res=>{
