@@ -57,6 +57,10 @@ input.amt{text-align:right}
 .tl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
 .tl div{border-radius:14px;padding:12px}.tl .k{font-size:11px}.tl .v{font-size:20px;font-weight:600;margin-top:6px}
 .dc .pb{height:6px;background:var(--bg);border-radius:3px;margin-top:6px;overflow:hidden}.dc .pb i{display:block;height:100%;border-radius:3px}
+.trch{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}.trch button{border-radius:14px;padding:5px 11px;font-size:12px;border:1.5px solid var(--bd);background:var(--card);color:var(--mut)}
+.trch button.on{color:#fff;border-color:transparent}
+.dd button.dc.sel{border-width:3px}.dd button.dc.dim{opacity:.75;border-width:1px}
+.dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
 .trc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px 14px;margin-bottom:10px}
 .lgd{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:6px 0}.lgd i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .qb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
@@ -132,7 +136,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=22"></script>
+<script src="shared.js?v=23"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -954,72 +958,85 @@ function switchDist(id,quiet){
 }
 function enterDist(id,tab){switchDist(id,true);S.home=false;S.hs=null;S.tab=tab||'collect';S.sub=null;render();window.scrollTo(0,0)}
 function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;render();window.scrollTo(0,0)}
-/* weekly collection per district, from the copy on this phone (last 8 weeks) */
-function trendData(){
-  const db=S.db;if(!db)return null;
-  const ds=(S.dash||[]);
-  const wks={};
-  ds.forEach(d=>{(db.weeks||[]).filter(w=>(w.district_id||'D1')===d.district_id).forEach(w=>{
-    let c=0;try{const cb=cashBook_(db,w.week_date,d.district_id);c=cb?cb.totals.collection:0}catch(e){}
-    (wks[w.week_date]=wks[w.week_date]||{})[d.district_id]=c})});
-  const dates=Object.keys(wks).sort().slice(-8);
-  return{ds,dates,wks};
+/* the district shown on the dashboard: always one (the first by default). Districts are never combined. */
+function selId(){
+  const ds=S.dash||[];
+  if(!S.sel||!ds.some(d=>d.district_id===S.sel))S.sel=ds[0]?ds[0].district_id:null;
+  return S.sel;
 }
-function trendSvg(t){
-  if(!t||t.dates.length<2)return'<p class="sub" style="margin:10px 0">The chart appears after two weeks of figures.</p>';
-  const W=300,H=130,L=34,R=14,T=14,B=22,n=t.dates.length;
-  const tot=t.dates.map(d=>Object.values(t.wks[d]).reduce((a,b)=>a+b,0));
-  const max=Math.max(1,...tot),top=Math.ceil(max/5000)*5000||5000;
-  const x=i=>L+(n===1?0:(W-L-R)*i/(n-1)),y=v=>T+(H-T-B)*(1-v/top);
-  const grid=[0,.25,.5,.75,1].map(f=>{const v=top*f,yy=y(v);return`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="var(--bd)" stroke-width=".6"/><text x="2" y="${yy+3}" font-size="9" fill="var(--mut)">${v>=1000?Math.round(v/1000)+'k':v}</text>`}).join('');
-  const path=pts=>pts.map((p,k)=>(k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');
-  const lines=t.ds.map((d,k)=>{const col=DCOL[k%DCOL.length];
-    const pts=t.dates.map((dt,i)=>t.wks[dt][d.district_id]===undefined?null:[x(i),y(t.wks[dt][d.district_id])]).filter(Boolean);
-    if(!pts.length)return'';const last=pts[pts.length-1];
-    return`<path d="${path(pts)}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="${col}"/>`}).join('');
-  const totLine=t.ds.length>1?`<path d="${path(tot.map((v,i)=>[x(i),y(v)]))}" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`:'';
-  const cols=t.dates.map((dt,i)=>`<rect data-wk="${dt}" x="${x(i)-((W-L-R)/(n-1))/2}" y="${T}" width="${(W-L-R)/(n-1)}" height="${H-T-B}" fill="transparent" style="cursor:pointer"/>`).join('');
-  return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly collection by district over the last ${n} weeks">${grid}${totLine}${lines}<text x="${L}" y="${H-6}" font-size="9" fill="var(--mut)">${fmtDate(t.dates[0]).slice(0,5)}</text><text x="${W-R-26}" y="${H-6}" font-size="9" fill="var(--mut)">${fmtDate(t.dates[n-1]).slice(0,5)}</text>${cols}</svg>`;
+/* weekly collection, loans given and expenses for the last 10 weeks, from the copy on this phone */
+function trendData(sel){
+  const db=S.db;if(!db)return[];
+  const by={};
+  (S.dash||[]).filter(d=>!sel||d.district_id===sel).forEach(d=>{
+    [...new Set((db.weeks||[]).filter(w=>(w.district_id||'D1')===d.district_id).map(w=>w.week_date))].sort().slice(-10).forEach(dt=>{
+      let t={collection:0,adapu:0,expense:0};try{const cb=cashBook_(db,dt,d.district_id);if(cb)t=cb.totals}catch(e){}
+      const r=by[dt]=by[dt]||{dt:dt,c:0,a:0,e:0};r.c+=t.collection;r.a+=t.adapu;r.e+=t.expense})});
+  return Object.keys(by).sort().slice(-10).map(k=>by[k]);
 }
-function weekTip(dt){
-  const t=trendData();if(!t||!t.wks[dt])return'';
-  const parts=t.ds.filter(d=>t.wks[dt][d.district_id]!==undefined).map(d=>esc(d.name)+' '+inr(t.wks[dt][d.district_id]));
-  return'<b>'+fmtDate(dt)+'</b> · '+parts.join(' · ');
+const TR_KEYS=[['c','Collection','#185FA5'],['a','Loans given','#993C1D'],['e','Expenses','#854F0B']];
+function trendSvg(rows){
+  if(rows.length<2)return'<p class="sub" style="margin:10px 0">The chart appears after two weeks of figures.</p>';
+  const show=S.trShow=S.trShow||{c:true,a:true,e:true};
+  const keys=TR_KEYS.filter(k=>show[k[0]]);
+  const W=300,H=140,L=34,R=14,T=12,B=26,n=rows.length;
+  const max=Math.max(1,...rows.flatMap(r=>keys.map(k=>r[k[0]])));
+  const step=[500,1000,2000,2500,5000,10000,20000,25000,50000,100000,200000,500000,1000000].find(x=>max/x<=4)||2000000;
+  const top=Math.max(step,Math.ceil(max/step)*step);
+  const x=i=>L+(W-L-R)*i/(n-1),y=v=>T+(H-T-B)*(1-v/top);
+  const lab=v=>v>=1000?(Math.round(v/100)/10)+'k':String(v);
+  let grid='';for(let v=0;v<=top;v+=step){const yy=y(v);grid+=`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="var(--bd)" stroke-width=".6"/><text x="2" y="${yy+3}" font-size="9" fill="var(--mut)">${lab(v)}</text>`}
+  const ends=[];
+  const lines=keys.map(k=>{const pts=rows.map((r,i)=>[x(i),y(r[k[0]])]);
+    const d=pts.map((p,q)=>(q?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');const last=pts[pts.length-1];
+    ends.push({y:last[1],v:rows[n-1][k[0]],col:k[2]});
+    return`<path d="${d}" fill="none" stroke="${k[2]}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${k[2]}"/>`}).join('');
+  ends.sort((a,b)=>a.y-b.y);let prev=-99;
+  const labels=ends.map(e=>{let ty=Math.max(e.y-6,T);if(ty-prev<10)ty=prev+10;prev=ty;return`<text x="${W-R-4}" y="${ty}" text-anchor="end" font-size="9" font-weight="600" fill="${e.col}">${inr(e.v)}</text>`}).join('');
+  const bw=(W-L-R)/(n-1);
+  const cols=rows.map((r,i)=>`<rect data-wk="${r.dt}" x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent" style="cursor:pointer"/>`).join('');
+  return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly collection, loans given and expenses over the last ${n} weeks">${grid}${lines}${labels}<text x="${L}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[0].dt).slice(0,5)}</text><text x="${W-R-24}" y="${H-8}" font-size="9" fill="var(--mut)">${fmtDate(rows[n-1].dt).slice(0,5)}</text>${cols}</svg>`;
+}
+function weekTip(r){
+  if(!r)return'';
+  const show=S.trShow||{c:true,a:true,e:true};
+  return'<b>'+fmtDate(r.dt)+'</b> · '+TR_KEYS.filter(k=>show[k[0]]).map(k=>k[1]+' '+inr(r[k[0]])).join(' · ');
 }
 function dashboardView(){
   if(S.hs==='maint')return maintView();
   if(S.hs==='cats')return catsView();
-  const ds=S.dash||[],admin=S.user.role==='admin';
+  const ds=S.dash||[],admin=S.user.role==='admin',sel=selId();
   const hr=new Date().getHours(),gr=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
-  // totals across districts from each district's own cash book
-  let coll=0,upi=0,adapu=0,exp=0,paid=0,cust=0;const prev={};
-  ds.forEach(d=>{let cb=null;try{cb=cashBook_(S.db,d.week_date,d.district_id)}catch(e){}
-    if(cb){coll+=cb.totals.collection;upi+=cb.totals.upi;adapu+=cb.totals.adapu;exp+=cb.totals.expense}
-    paid+=d.paid;cust+=d.customers});
-  const t=trendData();
+  const scope=sel?ds.filter(d=>d.district_id===sel):ds;
+  const selName=sel&&scope[0]?scope[0].name:'';
+  let coll=0,exp=0,paid=0,cust=0;
+  scope.forEach(d=>{let cb=null;try{cb=cashBook_(S.db,d.week_date,d.district_id)}catch(e){}
+    if(cb){coll+=cb.totals.collection;exp+=cb.totals.expense}paid+=d.paid;cust+=d.customers});
+  const rows=trendData(sel);
+  const cur=rows.find(r=>r.dt===S.trWk)||rows[rows.length-1];
   const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];const pc=d.customers?Math.round(100*d.paid/d.customers):0;
-    return`<button class="dc" data-d="${esc(d.district_id)}" style="border-color:${col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span style="color:var(--mut)">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
+    const st=sel?(sel===d.district_id?' sel':' dim'):'';
+    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="border-color:${col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${sel===d.district_id?'background:'+col+';color:#fff':'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
     <div class="big">&#8377;${inr(d.collected)}</div><span class="sub">${d.paid} of ${d.customers} paid</span><div class="pb"><i style="width:${pc}%;background:${col}"></i></div>
     <span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:8px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span></button>`}).join('');
-  const dbl=ds.filter(d=>d.doubles>0),od=ds.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
+  const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
-    +(od?`<button class="al a" data-d="${esc(ds.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue</span><span>View &rsaquo;</span></button>`:'');
-  const lgd=t?t.ds.map((d,k)=>`<span><i style="background:${DCOL[k%DCOL.length]}"></i>${esc(d.name)}</span>`).join('')+(t.ds.length>1?'<span style="color:var(--mut)"><i style="background:none;border-top:2px dashed #888;height:0"></i>Total</span>':''):'';
+    +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
+  const show=S.trShow=S.trShow||{c:true,a:true,e:true};
+  const chips=TR_KEYS.map(k=>`<button type="button" data-tr="${k[0]}" class="${show[k[0]]?'on':''}" style="${show[k[0]]?'background:'+k[2]:''}" aria-pressed="${show[k[0]]?'true':'false'}">${k[1]}</button>`).join('');
   const tile=(id,k,bg,col,title,sub,wide)=>`<button data-qa="${id}" class="${wide?'wide':''}"><span class="ar">&rsaquo;</span><span class="ib" style="background:${bg}">${ic(k,col,24)}</span><b>${title}</b><p class="sub">${sub}</p></button>`;
   const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
   return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
   <main>
-  <div class="hero"><div><div class="k">COLLECTED THIS WEEK${ds.length>1?' · ALL DISTRICTS':''}</div><div class="v">&#8377;${inr(coll)}</div></div><div class="pill"><b>${paid}</b><span>of ${cust} paid</span></div></div>
-  <div class="tl"><div style="background:#E1F5EE;color:#085041"><span class="k" style="color:#0F6E56">CASH COLLECTED</span><div class="v">&#8377;${inr(coll-upi)}</div><span class="k" style="color:#0F6E56">UPI &#8377;${inr(upi)}</span></div>
-   <div style="background:#FAECE7;color:#712B13"><span class="k" style="color:#993C1D">LOANS GIVEN</span><div class="v">&#8377;${inr(adapu)}</div><span class="k" style="color:#993C1D">Expenses &#8377;${inr(exp)}</span></div></div>
-  <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts</p>
+  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div></div><div class="pill"><b>${paid}</b><span>of ${cust} paid</span></div></div>
+  <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts <span class="sub" style="font-weight:400">· tap to select, &rsaquo; to open</span></p>
   ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
-  <div class="trc"><div class="row"><b style="font-size:15px">Collection trend</b><span class="chip ok">Last ${t?t.dates.length:0} weeks</span></div><p class="sub" style="margin:2px 0 0">Weekly collection by district (&#8377;)</p>
-   <div class="lgd">${lgd}</div>${trendSvg(t)}<p class="sub" id="trtip" style="margin:6px 0 0">${t&&t.dates.length>1?'Tap a week on the chart to see its figures.':''}</p></div>
+  <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
+   <div class="trch">${chips}</div><p class="sub" style="margin:0 0 4px">Tap a chip to show or hide a line. Tap a week for its figures.</p>${trendSvg(rows)}<div class="sy" id="trtip" style="margin:6px 0 0;padding:7px 10px;border-radius:10px;font-size:12px;${rows.length>1?'':'display:none'}">${weekTip(cur)}</div></div>
   ${alerts}
   <p style="margin:12px 2px 8px;font-size:15px;font-weight:600">Quick actions</p>
   <div class="qb">
-   ${tile('loan','loan','#E6F1FB','#185FA5','New loan','Pick district and route')}
+   ${tile('loan','loan','#E6F1FB','#185FA5','New loan',esc(selName))}
    ${tile('exp','exp','#FAECE7','#993C1D','Expenses','&#8377;'+inr(exp)+' this week')}
    ${admin?tile('order','order','#EEEDFE','#534AB7','Route order','Admin'):''}
    ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls','Admin'):''}
@@ -1038,18 +1055,24 @@ function pickDist(title,fn){
 }
 function bindDashboard(){
   if(S.hs==='maint'||S.hs==='cats'){bindMaint();return}
-  document.querySelectorAll('.dc,.al[data-d]').forEach(b=>b.onclick=()=>{if(b.dataset.f)S.filter=b.dataset.f;enterDist(b.dataset.d,b.dataset.tab)});
-  document.querySelectorAll('[data-go="queue"]').forEach(b=>b.onclick=()=>enterDist(S.dist,'queue'));
+  document.querySelectorAll('.dc').forEach(b=>b.onclick=e=>{
+    if(e.target.closest('[data-open]')){enterDist(b.dataset.d);return}
+    if(S.sel!==b.dataset.d){S.sel=b.dataset.d;S.trWk=null;render()}});
+  document.querySelectorAll('.al[data-d]').forEach(b=>b.onclick=()=>{if(b.dataset.f)S.filter=b.dataset.f;enterDist(b.dataset.d,b.dataset.tab)});
+  document.querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{const k=b.dataset.tr,sh=S.trShow=S.trShow||{c:true,a:true,e:true};
+    const on=Object.keys(sh).filter(x=>sh[x]);if(sh[k]&&on.length===1){toast('Keep at least one line on');return}
+    sh[k]=!sh[k];render()});
+  document.querySelectorAll('[data-wk]').forEach(r=>r.onclick=()=>{S.trWk=r.dataset.wk;const row=trendData(selId()).find(x=>x.dt===S.trWk),tp=$('#trtip');if(tp)tp.innerHTML=weekTip(row)});
+  document.querySelectorAll('[data-go="queue"]').forEach(b=>b.onclick=()=>enterDist(selId()||(S.dash[0]&&S.dash[0].district_id),'queue'));
   const rf=$('#rfs');if(rf)rf.onclick=()=>syncNow(true);
-  document.querySelectorAll('[data-wk]').forEach(r=>r.onclick=()=>{const tp=$('#trtip');if(tp)tp.innerHTML=weekTip(r.dataset.wk)});
+  const go=(title,fn)=>{const id=selId();if(id)fn(id);else pickDist(title,fn)};
   document.querySelectorAll('[data-qa]').forEach(b=>b.onclick=()=>{
     const k=b.dataset.qa;
-    if(k==='queue')return enterDist(S.dist,'queue');
     if(k==='maint'||k==='cats'){S.hs=k;render();window.scrollTo(0,0);return}
-    if(k==='loan')return pickDist('New loan',id=>{switchDist(id,true);S.home=false;S.tab='collect';S.nlPick=true;render();newLoanModal()});
-    if(k==='exp')return pickDist('Expenses',id=>{switchDist(id,true);S.home=false;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)});
-    if(k==='order')return pickDist('Route order',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='order';render();window.scrollTo(0,0)});
-    if(k==='excel')return pickDist('Excel controls',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='excel';S.xl.status=null;render();window.scrollTo(0,0)});
+    if(k==='loan')return go('New loan',id=>{switchDist(id,true);S.home=false;S.tab='collect';S.nlPick=true;render();newLoanModal()});
+    if(k==='exp')return go('Expenses',id=>{switchDist(id,true);S.home=false;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)});
+    if(k==='order')return go('Route order',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='order';render();window.scrollTo(0,0)});
+    if(k==='excel')return go('Excel controls',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='excel';S.xl.status=null;render();window.scrollTo(0,0)});
   });
   const lo=$('#lo');if(lo)lo.onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
 }
