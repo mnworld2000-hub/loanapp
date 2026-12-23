@@ -51,6 +51,23 @@ input.amt{text-align:right}
 .qa button{border:0;background:none;padding:4px 0;text-align:center;font-size:12px;position:relative}
 .qa .ib{width:52px;height:52px;border-radius:16px;margin:0 auto 4px;display:flex;align-items:center;justify-content:center}
 .qa .bd{position:absolute;top:0;right:calc(50% - 34px);background:var(--bad);color:#fff;border-radius:10px;font-size:11px;padding:1px 6px}
+.hero{background:#085041;border-radius:18px;padding:16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;color:#fff}
+.hero .k{font-size:11px;color:#9FE1CB;letter-spacing:.5px}.hero .v{font-size:30px;font-weight:600;margin-top:6px}
+.hero .pill{border:1px solid #5DCAA5;border-radius:12px;padding:8px 12px;text-align:center;min-width:92px}.hero .pill b{display:block;font-size:20px}.hero .pill span{font-size:11px;color:#9FE1CB}
+.tl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.tl div{border-radius:14px;padding:12px}.tl .k{font-size:11px}.tl .v{font-size:20px;font-weight:600;margin-top:6px}
+.dc .pb{height:6px;background:var(--bg);border-radius:3px;margin-top:6px;overflow:hidden}.dc .pb i{display:block;height:100%;border-radius:3px}
+.trc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.lgd{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:6px 0}.lgd i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.qb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.qb button{border:1px solid var(--bd);background:var(--card);border-radius:16px;padding:12px;text-align:center;position:relative;display:block;width:100%}
+.qb button.wide{grid-column:span 2}.qb .ib{width:46px;height:46px;border-radius:14px;margin:0 auto 6px;display:flex;align-items:center;justify-content:center}
+.qb .ar{position:absolute;right:12px;top:8px;color:var(--mut)}.qb b{display:block;font-size:14px}.qb .sub{margin:0}
+.sy{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.hbar{position:fixed;bottom:8px;left:12px;right:12px;max-width:616px;margin:0 auto;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:6px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;z-index:6}
+.hbar button{border:0;border-radius:14px;padding:8px 0;background:none;color:var(--mut);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.hbar button.on{background:#E1F5EE;color:#085041;font-weight:600}
+.rf{width:38px;height:38px;border-radius:12px;background:#E1F5EE;border:0;padding:0;display:flex;align-items:center;justify-content:center}
 .catc{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .catc button{border-radius:16px;padding:6px 12px;font-size:13px}
 .tg{font-size:11px;padding:2px 8px;border-radius:6px;border:0}
@@ -115,7 +132,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=21"></script>
+<script src="shared.js?v=22"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -937,37 +954,79 @@ function switchDist(id,quiet){
 }
 function enterDist(id,tab){switchDist(id,true);S.home=false;S.hs=null;S.tab=tab||'collect';S.sub=null;render();window.scrollTo(0,0)}
 function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;render();window.scrollTo(0,0)}
+/* weekly collection per district, from the copy on this phone (last 8 weeks) */
+function trendData(){
+  const db=S.db;if(!db)return null;
+  const ds=(S.dash||[]);
+  const wks={};
+  ds.forEach(d=>{(db.weeks||[]).filter(w=>(w.district_id||'D1')===d.district_id).forEach(w=>{
+    let c=0;try{const cb=cashBook_(db,w.week_date,d.district_id);c=cb?cb.totals.collection:0}catch(e){}
+    (wks[w.week_date]=wks[w.week_date]||{})[d.district_id]=c})});
+  const dates=Object.keys(wks).sort().slice(-8);
+  return{ds,dates,wks};
+}
+function trendSvg(t){
+  if(!t||t.dates.length<2)return'<p class="sub" style="margin:10px 0">The chart appears after two weeks of figures.</p>';
+  const W=300,H=130,L=34,R=14,T=14,B=22,n=t.dates.length;
+  const tot=t.dates.map(d=>Object.values(t.wks[d]).reduce((a,b)=>a+b,0));
+  const max=Math.max(1,...tot),top=Math.ceil(max/5000)*5000||5000;
+  const x=i=>L+(n===1?0:(W-L-R)*i/(n-1)),y=v=>T+(H-T-B)*(1-v/top);
+  const grid=[0,.25,.5,.75,1].map(f=>{const v=top*f,yy=y(v);return`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="var(--bd)" stroke-width=".6"/><text x="2" y="${yy+3}" font-size="9" fill="var(--mut)">${v>=1000?Math.round(v/1000)+'k':v}</text>`}).join('');
+  const path=pts=>pts.map((p,k)=>(k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');
+  const lines=t.ds.map((d,k)=>{const col=DCOL[k%DCOL.length];
+    const pts=t.dates.map((dt,i)=>t.wks[dt][d.district_id]===undefined?null:[x(i),y(t.wks[dt][d.district_id])]).filter(Boolean);
+    if(!pts.length)return'';const last=pts[pts.length-1];
+    return`<path d="${path(pts)}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="${col}"/>`}).join('');
+  const totLine=t.ds.length>1?`<path d="${path(tot.map((v,i)=>[x(i),y(v)]))}" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/>`:'';
+  const cols=t.dates.map((dt,i)=>`<rect data-wk="${dt}" x="${x(i)-((W-L-R)/(n-1))/2}" y="${T}" width="${(W-L-R)/(n-1)}" height="${H-T-B}" fill="transparent" style="cursor:pointer"/>`).join('');
+  return`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly collection by district over the last ${n} weeks">${grid}${totLine}${lines}<text x="${L}" y="${H-6}" font-size="9" fill="var(--mut)">${fmtDate(t.dates[0]).slice(0,5)}</text><text x="${W-R-26}" y="${H-6}" font-size="9" fill="var(--mut)">${fmtDate(t.dates[n-1]).slice(0,5)}</text>${cols}</svg>`;
+}
+function weekTip(dt){
+  const t=trendData();if(!t||!t.wks[dt])return'';
+  const parts=t.ds.filter(d=>t.wks[dt][d.district_id]!==undefined).map(d=>esc(d.name)+' '+inr(t.wks[dt][d.district_id]));
+  return'<b>'+fmtDate(dt)+'</b> · '+parts.join(' · ');
+}
 function dashboardView(){
   if(S.hs==='maint')return maintView();
   if(S.hs==='cats')return catsView();
   const ds=S.dash||[],admin=S.user.role==='admin';
-  const pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const hr=new Date().getHours(),gr=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
-  const tot=ds.reduce((t,d)=>t+d.collected,0);
-  const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
-    return`<button class="dc" data-d="${esc(d.district_id)}" style="border-color:${col}"><b style="font-size:15px">${esc(d.name)}</b><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
-    <div class="big">${inr(d.collected)}</div><span class="sub">collected · ${d.paid} of ${d.customers} paid</span><br>
-    <span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:6px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span></button>`}).join('');
-  const dbl=ds.filter(d=>d.doubles>0),od=ds.reduce((t,d)=>t+d.overdue,0);
+  // totals across districts from each district's own cash book
+  let coll=0,upi=0,adapu=0,exp=0,paid=0,cust=0;const prev={};
+  ds.forEach(d=>{let cb=null;try{cb=cashBook_(S.db,d.week_date,d.district_id)}catch(e){}
+    if(cb){coll+=cb.totals.collection;upi+=cb.totals.upi;adapu+=cb.totals.adapu;exp+=cb.totals.expense}
+    paid+=d.paid;cust+=d.customers});
+  const t=trendData();
+  const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];const pc=d.customers?Math.round(100*d.paid/d.customers):0;
+    return`<button class="dc" data-d="${esc(d.district_id)}" style="border-color:${col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span style="color:var(--mut)">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
+    <div class="big">&#8377;${inr(d.collected)}</div><span class="sub">${d.paid} of ${d.customers} paid</span><div class="pb"><i style="width:${pc}%;background:${col}"></i></div>
+    <span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:8px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span></button>`}).join('');
+  const dbl=ds.filter(d=>d.doubles>0),od=ds.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
-    +(od?`<button class="al a" data-d="${esc(ds.find(d=>d.overdue)&&ds.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue</span><span>View &rsaquo;</span></button>`:'')
-    +((pend||fail)?`<button class="al a" data-go="queue"><span>${pend?pend+' entries waiting to sync':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</span><span>Queue &rsaquo;</span></button>`:'');
-  const qa=(id,k,bg,col,label,badge)=>`<button data-qa="${id}"><span class="ib" style="background:${bg}">${ic(k,col,26)}</span>${label}${badge?`<span class="bd">${badge}</span>`:''}</button>`;
-  return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1"><h1>Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}</p></div>${S.online?'':'<span class="chip warn">Offline</span>'}</div></header>
-  <main><p class="sub" style="margin:2px 2px 8px">Choose a district</p>
+    +(od?`<button class="al a" data-d="${esc(ds.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue</span><span>View &rsaquo;</span></button>`:'');
+  const lgd=t?t.ds.map((d,k)=>`<span><i style="background:${DCOL[k%DCOL.length]}"></i>${esc(d.name)}</span>`).join('')+(t.ds.length>1?'<span style="color:var(--mut)"><i style="background:none;border-top:2px dashed #888;height:0"></i>Total</span>':''):'';
+  const tile=(id,k,bg,col,title,sub,wide)=>`<button data-qa="${id}" class="${wide?'wide':''}"><span class="ar">&rsaquo;</span><span class="ib" style="background:${bg}">${ic(k,col,24)}</span><b>${title}</b><p class="sub">${sub}</p></button>`;
+  const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
+  return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
+  <main>
+  <div class="hero"><div><div class="k">COLLECTED THIS WEEK${ds.length>1?' · ALL DISTRICTS':''}</div><div class="v">&#8377;${inr(coll)}</div></div><div class="pill"><b>${paid}</b><span>of ${cust} paid</span></div></div>
+  <div class="tl"><div style="background:#E1F5EE;color:#085041"><span class="k" style="color:#0F6E56">CASH COLLECTED</span><div class="v">&#8377;${inr(coll-upi)}</div><span class="k" style="color:#0F6E56">UPI &#8377;${inr(upi)}</span></div>
+   <div style="background:#FAECE7;color:#712B13"><span class="k" style="color:#993C1D">LOANS GIVEN</span><div class="v">&#8377;${inr(adapu)}</div><span class="k" style="color:#993C1D">Expenses &#8377;${inr(exp)}</span></div></div>
+  <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts</p>
   ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
-  ${ds.length>1?`<div class="card" style="display:flex;justify-content:space-between"><span>Both districts · collected</span><b>${inr(tot)}</b></div>`:''}
+  <div class="trc"><div class="row"><b style="font-size:15px">Collection trend</b><span class="chip ok">Last ${t?t.dates.length:0} weeks</span></div><p class="sub" style="margin:2px 0 0">Weekly collection by district (&#8377;)</p>
+   <div class="lgd">${lgd}</div>${trendSvg(t)}<p class="sub" id="trtip" style="margin:6px 0 0">${t&&t.dates.length>1?'Tap a week on the chart to see its figures.':''}</p></div>
   ${alerts}
-  <p class="sub" style="margin:14px 2px 8px">Quick actions</p>
-  <div class="card"><div class="qa">
-   ${qa('loan','loan','#E6F1FB','#185FA5','New loan')}
-   ${qa('exp','exp','#FAECE7','#993C1D','Expenses')}
-   ${qa('queue','sync','#EAF3DE','#3B6D11','Queue & sync',pend+fail||'')}
-   ${admin?qa('order','order','#EEEDFE','#534AB7','Route order'):''}
-   ${admin?qa('excel','excel','#E1F5EE','#0F6E56','Excel controls'):''}
-   ${admin?qa('maint','gear','#FAEEDA','#854F0B','Maintenance'):''}
-  </div></div>
-  <div class="card" style="display:flex;justify-content:space-between;align-items:center"><span class="sub" style="margin:0">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})${lastSync?' · synced '+Math.max(0,Math.round((Date.now()-lastSync)/60000))+' min ago':''}</span><button class="sm" id="lo">${ic('out','currentColor',14)} Sign out</button></div></main>`;
+  <p style="margin:12px 2px 8px;font-size:15px;font-weight:600">Quick actions</p>
+  <div class="qb">
+   ${tile('loan','loan','#E6F1FB','#185FA5','New loan','Pick district and route')}
+   ${tile('exp','exp','#FAECE7','#993C1D','Expenses','&#8377;'+inr(exp)+' this week')}
+   ${admin?tile('order','order','#EEEDFE','#534AB7','Route order','Admin'):''}
+   ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls','Admin'):''}
+   ${admin?tile('maint','gear','#FAEEDA','#854F0B','Maintenance','Districts, routes, expense categories',1):''}
+  </div>
+  <div class="sy"><div><span class="sub" style="margin:0">Last sync</span><div style="font-size:13px;font-weight:600">${esc(syncTxt)}</div></div>${(pend||fail)?`<button class="chip ${fail?'bad':'warn'}" data-go="queue" style="cursor:pointer">${pend?pend+' waiting to upload':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</button>`:'<span class="chip ok">Up to date</span>'}</div></main>
+  <nav class="hbar"><button class="on">${ic('collect','#085041',20)}Home</button><button data-go="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button><button id="lo">${ic('out','currentColor',20)}Sign out</button></nav>`;
 }
 function pickDist(title,fn){
   const ds=(S.dash||[]);
@@ -981,6 +1040,8 @@ function bindDashboard(){
   if(S.hs==='maint'||S.hs==='cats'){bindMaint();return}
   document.querySelectorAll('.dc,.al[data-d]').forEach(b=>b.onclick=()=>{if(b.dataset.f)S.filter=b.dataset.f;enterDist(b.dataset.d,b.dataset.tab)});
   document.querySelectorAll('[data-go="queue"]').forEach(b=>b.onclick=()=>enterDist(S.dist,'queue'));
+  const rf=$('#rfs');if(rf)rf.onclick=()=>syncNow(true);
+  document.querySelectorAll('[data-wk]').forEach(r=>r.onclick=()=>{const tp=$('#trtip');if(tp)tp.innerHTML=weekTip(r.dataset.wk)});
   document.querySelectorAll('[data-qa]').forEach(b=>b.onclick=()=>{
     const k=b.dataset.qa;
     if(k==='queue')return enterDist(S.dist,'queue');
