@@ -538,11 +538,12 @@ function updatedList(){
   const loanOf={};(db.loans||[]).forEach(l=>{loanOf[l.loan_id]=l});
   const undone={};(db.payments||[]).forEach(p=>{if(p.reverses_entry_id)undone[p.reverses_entry_id]=1});
   const out=[];
-  (db.payments||[]).forEach(p=>{const l=loanOf[p.loan_id];if(!l||!routeOn[l.route_id]||p.week_date!==week||p.amount<=0)return;
+  const imp=id=>String(id||'').indexOf('IMP-')===0; /* rows loaded from Excel are not shown here */
+  (db.payments||[]).forEach(p=>{const l=loanOf[p.loan_id];if(!l||imp(p.entry_id)||!routeOn[l.route_id]||p.week_date!==week||p.amount<=0)return;
     out.push({k:'c',at:p.entered_at||'',route:routeName[l.route_id]||'',who:l.customer,loan:l.loan_id,mode:p.mode,amt:p.amount,undone:!!undone[p.entry_id]})});
-  (db.dis||[]).forEach(x=>{const l=loanOf[x.loan_id];if(!l||!routeOn[l.route_id]||x.week_date!==week)return;
+  (db.dis||[]).forEach(x=>{const l=loanOf[x.loan_id];if(!l||imp(x.entry_id)||!routeOn[l.route_id]||x.week_date!==week)return;
     out.push({k:'l',at:x.entered_at||'',route:routeName[l.route_id]||'',who:l.customer,loan:l.loan_id,mode:x.adapu_mode,amt:x.adapu,undone:false})});
-  (db.exp||[]).forEach(x=>{if(!routeOn[x.route_id]||x.week_date!==week)return;
+  (db.exp||[]).forEach(x=>{if(imp(x.entry_id)||!routeOn[x.route_id]||x.week_date!==week)return;
     out.push({k:'e',at:x.entered_at||'',route:routeName[x.route_id]||'',who:x.category||x.note||'Expense',loan:'',mode:x.mode,amt:x.amount,undone:false})});
   out.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);
   return out;
@@ -560,8 +561,8 @@ function updatedView(){
   const rows=list.map(x=>{const t=TAG[x.k];
     return`<div class="uprow${x.undone?' undone':''}" ${x.loan?`data-uh="${esc(x.loan)}" style="cursor:pointer"`:''}><span class="upt">${tm(x.at)}</span><span class="upg" style="background:${t[1]};color:${t[2]}">${t[0]}</span><span class="upl"><b>${esc(x.route)}</b> · ${esc(x.who)} · ${mode(x)}${x.undone?' · undone':''}</span><b class="upa">${inr(x.amt)}</b></div>`}).join('');
   return`<div class="fpw"><div class="fps">${pills}</div></div>
-  <p class="sub" style="margin:6px 2px 8px">Newest first · this week only · tap a customer line to open it</p>
-  ${rows?`<div class="card" style="padding:2px 10px">${rows}</div>`:'<div class="empty">Nothing entered this week yet.</div>'}`;
+  <p class="sub" style="margin:6px 2px 8px">Entered in the app · this week only · tap a customer line to open it</p>
+  ${rows?`<div class="card" style="padding:2px 10px">${rows}</div>`:'<div class="empty">Nothing entered in the app this week yet.</div>'}`;
 }
 function bindUpdated(){
   document.querySelectorAll('[data-uf]').forEach(b=>b.onclick=()=>{S.upF=b.dataset.uf;render()});
