@@ -212,7 +212,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=29"></script>
+<script src="shared.js?v=30"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -797,7 +797,8 @@ function cbRoute(cb,closed){
   const [cls,html]=noteHtml(l.cash.closing,val);
   const sb=cb.first_route_opening==null?'':cb.first_route_opening;
   const box=(label,id,sid,value,star)=>`<div class="cbi"><b>${label}${star?' <span class="dr">*</span>':''}</b>${closed?`<span>${value===''?'':inr(value)}</span>`:`<input class="amt" id="${id}" inputmode="numeric" placeholder="Enter amount" value="${esc(value)}"><button class="pri" id="${sid}">Save</button>`}</div>`;
-  const boxes=(showCash&&first?box('Starting balance','sb_in','sb_save',sb,false):'')+(showCash?box('Cash in hand','rc_in','rc_save',val,true):'');
+  const lockRow=`<div class="cbi"><b>Starting balance</b><span style="color:var(--mut)">${inr(v.opening)} &#128274;</span></div>`;
+  const boxes=(first&&showCash?box('Starting balance','sb_in','sb_save',sb,false):lockRow)+(showCash?box('Cash in hand','rc_in','rc_save',val,true):'');
   const tab=m==='upi'?'UPI':'cash';
   return`<div class="lg">${ledger(v,esc(l.name)+' · cash book',fmtDate(cb.week_date),MODE_CLOSE[m]).replace('<div class="g3 h">',boxes+'<div class="g3 h">')}
   ${showCash?`<div class="nt ${cls}" id="rc_note">${html}</div>`:''}</div>
