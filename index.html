@@ -59,7 +59,12 @@ input.amt{text-align:right}
 .dc .pb{height:6px;background:var(--bg);border-radius:3px;margin-top:6px;overflow:hidden}.dc .pb i{display:block;height:100%;border-radius:3px}
 .trch{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}.trch button{border-radius:14px;padding:5px 11px;font-size:12px;border:1.5px solid var(--bd);background:var(--card);color:var(--mut)}
 .trch button.on{color:#fff;border-color:transparent}
-.dd button.dc.sel{border-width:3px}.dd button.dc.dim{opacity:.75;border-width:1px}
+.dd button.dc.sel{color:#fff;border-width:0}.dd button.dc.sel .sub{color:rgba(255,255,255,.78)}
+.dd button.dc.sel .pb{background:rgba(255,255,255,.3)}.dd button.dc.sel .pb i{background:#fff!important}
+.dd button.dc.sel .chip{background:#fff;color:#0C447C;border-color:transparent;font-size:12px;padding:3px 10px}
+.dd button.dc.dim{opacity:.7;border-width:1px}
+.qb button{border-top-width:4px}
+.qb button .dn{font-size:11px;font-weight:600;margin:0}
 .dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
 .trc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px 14px;margin-bottom:10px}
 .lgd{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:6px 0}.lgd i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
@@ -136,7 +141,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=23"></script>
+<script src="shared.js?v=24"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -1015,16 +1020,17 @@ function dashboardView(){
   const rows=trendData(sel);
   const cur=rows.find(r=>r.dt===S.trWk)||rows[rows.length-1];
   const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];const pc=d.customers?Math.round(100*d.paid/d.customers):0;
-    const st=sel?(sel===d.district_id?' sel':' dim'):'';
-    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="border-color:${col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${sel===d.district_id?'background:'+col+';color:#fff':'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
+    const isSel=sel===d.district_id,st=isSel?' sel':' dim';
+    return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
     <div class="big">&#8377;${inr(d.collected)}</div><span class="sub">${d.paid} of ${d.customers} paid</span><div class="pb"><i style="width:${pc}%;background:${col}"></i></div>
-    <span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:8px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span></button>`}).join('');
+    ${isSel?'<span class="chip" style="display:inline-block;margin-top:8px">&#10003; Selected</span>':`<span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:8px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span>`}</button>`}).join('');
   const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
     +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
   const show=S.trShow=S.trShow||{c:true,a:true,e:true};
   const chips=TR_KEYS.map(k=>`<button type="button" data-tr="${k[0]}" class="${show[k[0]]?'on':''}" style="${show[k[0]]?'background:'+k[2]:''}" aria-pressed="${show[k[0]]?'true':'false'}">${k[1]}</button>`).join('');
-  const tile=(id,k,bg,col,title,sub,wide)=>`<button data-qa="${id}" class="${wide?'wide':''}"><span class="ar">&rsaquo;</span><span class="ib" style="background:${bg}">${ic(k,col,24)}</span><b>${title}</b><p class="sub">${sub}</p></button>`;
+  const selIdx=Math.max(0,ds.findIndex(d=>d.district_id===sel)),dcol=DCOL[selIdx%DCOL.length];
+  const tile=(id,k,bg,col,title,sub,wide)=>`<button data-qa="${id}" class="${wide?'wide':''}" style="border-top-color:${dcol}"><span class="ar">&rsaquo;</span><span class="ib" style="background:${bg}">${ic(k,col,24)}</span><b>${title}</b><p class="sub dn" style="color:${dcol}">${sub}</p></button>`;
   const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
   return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
   <main>
@@ -1037,10 +1043,10 @@ function dashboardView(){
   <p style="margin:12px 2px 8px;font-size:15px;font-weight:600">Quick actions</p>
   <div class="qb">
    ${tile('loan','loan','#E6F1FB','#185FA5','New loan',esc(selName))}
-   ${tile('exp','exp','#FAECE7','#993C1D','Expenses','&#8377;'+inr(exp)+' this week')}
-   ${admin?tile('order','order','#EEEDFE','#534AB7','Route order','Admin'):''}
-   ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls','Admin'):''}
-   ${admin?tile('maint','gear','#FAEEDA','#854F0B','Maintenance','Districts, routes, expense categories',1):''}
+   ${tile('exp','exp','#FAECE7','#993C1D','Expenses',esc(selName)+' · &#8377;'+inr(exp))}
+   ${admin?tile('order','order','#EEEDFE','#534AB7','Route order',esc(selName)):''}
+   ${admin?tile('excel','excel','#EAF3DE','#3B6D11','Excel controls',esc(selName)):''}
+   ${admin?tile('maint','gear','#FAEEDA','#854F0B','Maintenance','Districts, routes, expense categories',1).replace('class="sub dn" style="color:'+dcol+'"','class="sub"'):''}
   </div>
   <div class="sy"><div><span class="sub" style="margin:0">Last sync</span><div style="font-size:13px;font-weight:600">${esc(syncTxt)}</div></div>${(pend||fail)?`<button class="chip ${fail?'bad':'warn'}" data-go="queue" style="cursor:pointer">${pend?pend+' waiting to upload':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</button>`:'<span class="chip ok">Up to date</span>'}</div></main>
   <nav class="hbar"><button class="on">${ic('collect','#085041',20)}Home</button><button data-go="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button><button id="lo">${ic('out','currentColor',20)}Sign out</button></nav>`;
