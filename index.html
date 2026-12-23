@@ -36,8 +36,25 @@ input,select{background:var(--card);border:1px solid var(--bd);border-radius:8px
 input.amt{text-align:right}
 .seg{display:flex;gap:6px}.seg button{flex:1}
 .tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);z-index:6}
-.tabs button{flex:1;border:0;border-radius:0;padding:14px 4px;background:none;color:var(--mut)}
-.tabs button.on{color:var(--pri);font-weight:600;background:none}
+.tabs button{flex:1;border:0;border-radius:0;padding:7px 4px 8px;background:none;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}
+.tabs button svg{opacity:.55}
+.tabs button.on{color:var(--tx);font-weight:600;background:none}
+.tabs button.on svg{opacity:1}
+.dh{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--card);border-bottom:1px solid var(--bd)}
+.dh .t{flex:1}.dh .t b{font-size:16px;display:block}
+.dd{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.dd button.dc{text-align:left;padding:12px;border-radius:14px;border:2px solid var(--bd);background:var(--card);display:block;width:100%}
+.dd .big{font-size:20px;font-weight:600;margin-top:6px}
+.al{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-radius:10px;padding:10px 12px;margin-bottom:6px;font-size:14px}
+.al.r{background:var(--bad);color:#fff;font-weight:600}.al.a{background:var(--warnbg);color:var(--warn)}
+.qa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.qa button{border:0;background:none;padding:4px 0;text-align:center;font-size:12px;position:relative}
+.qa .ib{width:52px;height:52px;border-radius:16px;margin:0 auto 4px;display:flex;align-items:center;justify-content:center}
+.qa .bd{position:absolute;top:0;right:calc(50% - 34px);background:var(--bad);color:#fff;border-radius:10px;font-size:11px;padding:1px 6px}
+.catc{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.catc button{border-radius:16px;padding:6px 12px;font-size:13px}
+.tg{font-size:11px;padding:2px 8px;border-radius:6px;border:0}
+.tg.on{background:var(--okbg);color:var(--ok)}.tg.off{background:var(--bg);color:var(--mut);border:1px solid var(--bd)}
 .kv{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
 .kv.t{border-top:1px solid var(--bd);margin-top:6px;padding-top:8px;font-weight:600}
 .line{font-size:12px;color:var(--mut);margin-top:4px}
@@ -98,7 +115,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=20"></script>
+<script src="shared.js?v=21"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -128,11 +145,11 @@ const kvSet=(k,v)=>tx('kv','readwrite',s=>s.put(v,k));
    S.data  = last full copy from the server
    S.queue = actions saved on this phone, not yet confirmed by the server
    S.db    = S.data with S.queue applied (what every screen shows) */
-const S={localErr:{},user:null,token:null,data:null,db:null,snap:null,weekSel:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,again:0,online:navigator.onLine,toast:'',draft:{},hist:null};
+const S={localErr:{},user:null,token:null,data:null,db:null,snap:null,weekSel:null,queue:[],tab:'collect',route:null,filter:'all',q:'',busy:false,again:0,online:navigator.onLine,toast:'',draft:{},hist:null,home:true,hs:null,dist:null,dash:[]};
 
 async function api(action,body){
   if(!window.APP_CONFIG.API_URL)throw new Error('API address is not set in config.js');
-  const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token},body||{}))});
+  const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:S.token,district_id:S.dist||'D1'},body||{}))});
   const j=await r.json();
   if(j.error==='auth'){S.token=null;await kvSet('auth',null);render();throw new Error('Signed out. Sign in again. Your waiting entries are kept.')}
   if(!j.ok)throw new Error(j.error||'Request failed');
@@ -150,7 +167,9 @@ function rebuild(){
     try{applyOp_(db,op,S.user,op.client_time)}catch(e){S.localErr[op.entry_id]=String(e.message)}
   });
   S.db=db;
-  S.snap=snapshot_(db,S.weekSel,S.user);
+  if(!S.dist||(db.districts&&db.districts.length&&!db.districts.some(d=>d.district_id===S.dist&&isOn_(d.active))))S.dist=firstDistrict_(db);
+  S.snap=snapshot_(db,S.weekSel,S.user,S.dist);
+  try{S.dash=dashboard_(db,S.user)}catch(e){S.dash=[]}
 }
 async function refreshQueue(){
   S.queue=(await qAll()).sort((a,b)=>(a.seq||0)-(b.seq||0)||String(a.client_time).localeCompare(String(b.client_time)));
@@ -203,7 +222,7 @@ function toast(m){S.toast=m;render();clearTimeout(toast.t);toast.t=setTimeout(()
 async function login(user_id,pin){
   const r=await fetch(window.APP_CONFIG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',user_id,pin})});
   const j=await r.json();if(!j.ok)throw new Error(j.error||'Sign in failed');
-  S.user=j.user;S.token=j.token;S.data=j.data;
+  S.user=j.user;S.token=j.token;S.data=j.data;S.home=true;S.hs=null;S.dist=null;
   await kvSet('auth',{user:S.user,token:S.token});await kvSet('data',S.data);
   await refreshQueue();rebuild();
 }
@@ -212,6 +231,7 @@ async function logout(){S.user=null;S.token=null;S.hist=null;await kvSet('auth',
 /* ============ saving an action: always on the phone first ============ */
 async function addOp(op){
   op.entry_id=uid();op.client_time=nowStr();op.seq=nextSeq();
+  if(!op.district_id)op.district_id=S.snap.district_id;
   if(!op.week_date)op.week_date=S.snap.week_date;
   applyOp_(clone(S.db),op,S.user,op.client_time);
   await qPut(op);await refreshQueue();rebuild();render();
@@ -225,7 +245,7 @@ const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 
 /* ============ views ============ */
 /* ---- Back button: step back through screens instead of leaving the app ---- */
-const navKey=()=>JSON.stringify({t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null});
+const navKey=()=>JSON.stringify({o:S.home?(S.hs||'home'):null,d:S.home?null:S.dist,t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null});
 let navLast=null;
 function navSync(){
   if(!S.user||!S.snap)return;
@@ -236,8 +256,11 @@ function navSync(){
 window.addEventListener('popstate',e=>{
   const st=e.state;
   if(!st||!st.k){ // reached the very first entry: stay on the Collect screen
-    S.hist=null;S.sub=null;S.tab='collect';navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
+    S.hist=null;S.sub=null;S.tab='collect';S.home=true;S.hs=null;navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
   let o;try{o=JSON.parse(st.k)}catch(x){return}
+  if(o.o){S.home=true;S.hs=o.o==='home'?null:o.o;S.hist=null;navLast=st.k;render();return}
+  S.home=false;S.hs=null;
+  if(o.d&&o.d!==S.dist)switchDist(o.d,true);
   S.tab=o.t||'collect';S.sub=o.u||null;S.hist=o.h?{loan_id:o.h,scroll:0}:null;if(o.r)S.cbRoute=o.r;
   navLast=st.k;render();
 });
@@ -252,10 +275,11 @@ function render(){
   const wk=sn.weeks.find(w=>w.week_date===sn.week_date);
   const closed=wk&&wk.status==='closed';
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
+  if(S.home){a.innerHTML=dashboardView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindDashboard();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
   a.innerHTML=`
-  <header><div class="row"><div><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')}</h1>
-  <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div>
+  <header><div class="row"><div style="display:flex;align-items:center;gap:8px;min-width:0"><button class="sm" id="gohome" aria-label="Back to dashboard">&larr; Home</button><div style="min-width:0"><h1>${esc(S.tab==='cash'?'Cash book':S.tab==='queue'?'Queue':S.tab==='more'?(S.sub==='order'?'Route order':S.sub==='excel'?'Excel controls':'More'):'Collection')} · ${esc(sn.district||'')}</h1>
+  <p class="sub">Week of ${fmtDate(sn.week_date)||'not started'} · ${esc(S.user.name)}</p></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
    ${S.online?'':'<span class="chip warn">Offline</span>'}
    ${closed?'<span class="chip ok">Closed</span>':'<span class="chip warn">Open</span>'}
@@ -263,12 +287,13 @@ function render(){
   </div></div></header>
   <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):S.tab==='queue'?queueView():moreView()}</main>
   <nav class="tabs">
-   <button data-t="collect" class="${S.tab==='collect'?'on':''}">Collect</button>
-   <button data-t="cash" class="${S.tab==='cash'?'on':''}">Cash book</button>
-   <button data-t="queue" class="${S.tab==='queue'?'on':''}">Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
-   <button data-t="more" class="${S.tab==='more'?'on':''}">More</button>
+   <button data-t="collect" class="${S.tab==='collect'?'on':''}">${ic('collect','#185FA5',22)}Collect</button>
+   <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',22)}Cash book</button>
+   <button data-t="queue" class="${S.tab==='queue'?'on':''}">${ic('sync','#3B6D11',22)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
+   <button data-t="more" class="${S.tab==='more'?'on':''}">${ic('more','#534AB7',22)}More</button>
   </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
   a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
+  const gh=$('#gohome');if(gh)gh.onclick=goHome;
   if(S.tab==='collect')bindCollect(closed);
   if(S.tab==='cash')bindCash(closed);
   if(S.tab==='queue')bindQueue();
@@ -290,7 +315,7 @@ function bindLogin(){
 /* ---- collect ---- */
 function collectView(closed){
   const sn=S.snap;if(!sn.routes.length)return'<div class="empty">No routes yet.</div>';
-  if(!S.route)S.route=sn.routes[0].route_id;
+  if(!S.route||!sn.routes.some(r=>r.route_id===S.route))S.route=sn.routes[0].route_id;
   const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
   <input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="margin-top:8px">
@@ -398,7 +423,8 @@ function bindLoanFields(idp,st){
 function newLoanModal(){
   const sn=S.snap,st=sn.settings;
   const m=document.createElement('div');m.className='modal';
-  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan</h1>
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan · ${esc(sn.district||'')}</h1>
+  ${S.nlPick?`<label>Route</label><select id="n_r">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`:''}
   <label>Customer name</label><input id="n_name"><label>Agent</label><input id="n_a">
   ${phoneFields('n_',[])}
   ${loanFields('','n_')}
@@ -406,12 +432,13 @@ function newLoanModal(){
   <div class="row" style="margin-top:12px"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
   document.body.appendChild(m);
   const read=bindLoanFields('n_',st);const readPh=bindPhones('n_');
-  $('#n_x').onclick=()=>m.remove();
+  $('#n_x').onclick=()=>{S.nlPick=false;m.remove()};
   $('#n_s').onclick=async()=>{
+    if(S.nlPick&&$('#n_r'))S.route=$('#n_r').value;
     const c=$('#n_name').value.trim(),f=read();
     if(!c){$('#n_e').textContent='Enter the customer name';return}
     if(!(f.principal>0)){$('#n_e').textContent='Enter the loan amount';return}
-    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),phones:readPh()},f),'Loan saved'))m.remove();
+    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),phones:readPh()},f),'Loan saved')){S.nlPick=false;m.remove()}
     else $('#n_e').textContent=S.toast;
   };
 }
@@ -510,7 +537,7 @@ function cbRoute(cb,closed){
   const xm=S.xmode||'cash';
   return`<div class="lg">${ledger(v,esc(l.name)+' · cash book',fmtDate(cb.week_date),MODE_CLOSE[m]).replace('<div class="g3 h">',showCash?`<div class="pad" style="border-bottom:1px solid var(--bd)"><div class="row"><b style="font-size:14px">Cash in hand <span class="dr">*</span></b>${closed?`<span>${val===''?'':inr(val)}</span>`:`<input class="amt" id="rc_in" style="width:140px" inputmode="numeric" placeholder="Enter amount" value="${esc(val)}">`}</div></div><div class="g3 h">`:'<div class="g3 h">')}
   ${showCash?`<div class="nt ${cls}" id="rc_note">${html}</div>`:''}</div>
-  ${closed?'':`<div class="card">${showCash?'<button id="rc_save" class="pri" style="width:100%">Save cash in hand</button>':''}<b style="display:block;margin-top:${showCash?10:0}px">Add expense</b><div class="row" style="margin-top:8px"><input id="x_a" class="amt" style="width:110px" inputmode="numeric" placeholder="Amount"><input id="x_n" placeholder="Note" style="flex:1"></div>
+  ${closed?'':`<div class="card">${showCash?'<button id="rc_save" class="pri" style="width:100%">Save cash in hand</button>':''}<b style="display:block;margin-top:${showCash?10:0}px">Add expense</b>${catChips()}<div class="row" style="margin-top:8px"><input id="x_a" class="amt" style="width:110px" inputmode="numeric" placeholder="Amount"><input id="x_n" placeholder="Note" style="flex:1"></div>
   <label>Paid by</label><div class="seg" id="x_m"><button data-v="cash" class="${xm==='cash'?'on':''}">Cash</button><button data-v="upi" class="${xm==='upi'?'on':''}">UPI</button></div>
   <button id="x_s" style="margin-top:8px;width:100%">Save expense</button></div>`}`;
 }
@@ -528,8 +555,10 @@ function bindCash(closed){
     const sv=$('#rc_save');if(sv)sv.onclick=async()=>{const v=$('#rc_in').value.replace(/[^0-9.]/g,'');if(v===''){toast('Enter the cash in hand');return}
       if(await tryOp({type:'routeCash',route_id:S.cbRoute,amount:Number(v)},'Cash in hand saved')){if(S.cashDraft)delete S.cashDraft[S.cbRoute];render()}};
     document.querySelectorAll('#x_m button').forEach(b=>b.onclick=()=>{S.xmode=b.dataset.v;document.querySelectorAll('#x_m button').forEach(x=>x.classList.toggle('on',x===b))});
+    document.querySelectorAll('#x_c [data-cat]').forEach(b=>b.onclick=()=>{S.xcat=b.dataset.cat;document.querySelectorAll('#x_c [data-cat]').forEach(x=>x.classList.toggle('on',x===b))});
     const xs=$('#x_s');if(xs)xs.onclick=async()=>{const a=Number($('#x_a').value);if(!(a>0)){toast('Enter an amount');return}
-      await tryOp({type:'expense',route_id:S.cbRoute,amount:a,note:$('#x_n').value,mode:S.xmode==='upi'?'upi':'cash'},'Expense saved')};
+      if(activeCats().length&&!S.xcat){toast('Choose a category');return}
+      if(await tryOp({type:'expense',route_id:S.cbRoute,amount:a,note:$('#x_n').value,mode:S.xmode==='upi'?'upi':'cash',category:S.xcat||''},'Expense saved'))S.xcat=null};
     return}
   if(closed){const b=$('#h_ro');if(b)b.onclick=async()=>{if(!confirm('Reopen this week?'))return;await tryOp({type:'weekReopen',week_date:S.snap.week_date},'Week reopened')};return}
   if(!$('#h_sv'))return;
@@ -544,7 +573,13 @@ function opLabel(o){
   switch(o.type){
     case 'payment':return['Payment · '+nm(o.loan_id),inr(o.amount)+' '+(o.mode==='upi'?'UPI':'cash')];
     case 'loan':return['New loan · '+o.customer,inr(o.principal)+(o.close_loan_id?' · closes old loan':'')];
-    case 'expense':return['Expense'+(o.mode==='upi'?' · UPI':''),inr(o.amount)+(o.note?' · '+o.note:'')];
+    case 'expense':return['Expense'+(o.category?' · '+o.category:'')+(o.mode==='upi'?' · UPI':''),inr(o.amount)+(o.note?' · '+o.note:'')];
+    case 'districtAdd':return['Add district',o.name];
+    case 'districtEdit':return['Change district',o.name||(o.active===false?'made inactive':'made active')];
+    case 'routeAdd':return['Add route',o.name];
+    case 'routeEdit':return['Change route',o.name||(o.active===false?'made inactive':'made active')];
+    case 'categoryAdd':return['Add expense category',o.name];
+    case 'categoryRemove':return['Remove expense category',''];
     case 'reverse':return['Undo payment',''];
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];
@@ -577,12 +612,10 @@ function moreView(){
   return`<div class="card"><b>Week</b><label>Show week</label><select id="wk">${sn.weeks.slice().reverse().map(w=>`<option value="${w.week_date}" ${w.week_date===sn.week_date?'selected':''}>${fmtDate(w.week_date)} (${w.status})</option>`).join('')}</select></div>
   <div class="card"><b>Start next week</b><p class="sub">${canNew&&!startQueued?'Next date: '+fmtDate(sn.next_week):'Close the current week first.'}</p>
   ${canNew&&!startQueued?`<label>Week date</label><input id="nw" value="${sn.next_week}"><label>Cash held by the first route at the start</label><input id="nf" inputmode="numeric" value="${sn.cashbook?sn.cashbook.first_route_opening:0}"><button class="pri" id="nws" style="margin-top:10px;width:100%">Start week</button>`:''}</div>
-  <p class="sub" style="margin:14px 2px 6px">Menu</p>
-  ${row('order','Route order','The order the routes are visited. Each route opens with the previous route\'s closing.')}
-  ${S.user.role==='admin'?row('excel','Excel controls','Keep your Excel up to date: week data, F4, highlight, Z4 and Prep list.'):''}
+  <p class="sub" style="margin:14px 2px 6px">Admin tools such as Route order, Excel controls and Maintenance are on the dashboard (Home).</p>
   <div class="card"><b>Account</b><p class="sub">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})</p><button id="lo">Sign out</button></div>`;
 }
-function subHeader(title,note){return`<div class="row" style="margin-bottom:8px"><button class="sm" id="subback">&larr; More</button></div>${note?`<p class="sub" style="margin:0 2px 10px">${note}</p>`:''}`}
+function subHeader(title,note){return`<div class="row" style="margin-bottom:8px"><button class="sm" id="subback">&larr; Back</button></div>${note?`<p class="sub" style="margin:0 2px 10px">${note}</p>`:''}`}
 function orderScreen(){return subHeader('Route order','Drag the order with the arrows, check the opening and closing of each route, then save.')+orderCard()}
 function orderCard(){
   const sn=S.snap,cb=sn.cashbook,wk=sn.weeks.find(w=>w.week_date===sn.week_date);
@@ -879,6 +912,149 @@ function bindExcel(){
     xlRun('apply',async()=>{const j=await api('excelApply',req);S.xl.status=j.status;S.xl.review=null;toast(({data:'Week data written',f4:'F4 set',z4:'Z4 set',highlight:'Highlight moved',prep:'Prep list done'})[req.kind])})};
 }
 
+/* ============ icons and logo (drawn here, so they work offline) ============ */
+const ICONS={
+ collect:'<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+ cash:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+ sync:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+ more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+ loan:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+ exp:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
+ order:'<path d="M3 7h13M3 12h9M3 17h13M19 5v14M16 16l3 3 3-3"/>',
+ excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+ gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
+ out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
+};
+const ic=(k,c,sz)=>`<svg width="${sz||24}" height="${sz||24}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+const LOGO='<svg width="42" height="42" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#185FA5"/><circle cx="20" cy="20" r="11" fill="none" stroke="#FAC775" stroke-width="2.5"/><path d="M15 14h10M15 18h10M16 14c5 0 5 7 0 7h-1l6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+const DCOL=['#185FA5','#0F6E56','#993C1D','#534AB7','#854F0B','#993556'];
+
+/* ============ districts: dashboard, picker ============ */
+function switchDist(id,quiet){
+  if(!id||id===S.dist&&S.snap&&S.snap.district_id===id)return;
+  S.dist=id;S.route=null;S.weekSel=null;S.cbRoute=null;S.ordDraft=null;S.xl.status=null;S.xl.review=null;S.sub=null;
+  rebuild();if(!quiet)render();
+}
+function enterDist(id,tab){switchDist(id,true);S.home=false;S.hs=null;S.tab=tab||'collect';S.sub=null;render();window.scrollTo(0,0)}
+function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;render();window.scrollTo(0,0)}
+function dashboardView(){
+  if(S.hs==='maint')return maintView();
+  if(S.hs==='cats')return catsView();
+  const ds=S.dash||[],admin=S.user.role==='admin';
+  const pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
+  const hr=new Date().getHours(),gr=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  const tot=ds.reduce((t,d)=>t+d.collected,0);
+  const cards=ds.map((d,i)=>{const col=DCOL[i%DCOL.length];
+    return`<button class="dc" data-d="${esc(d.district_id)}" style="border-color:${col}"><b style="font-size:15px">${esc(d.name)}</b><span class="sub" style="display:block">${d.routes} routes${d.week_date?' · week '+fmtDate(d.week_date).slice(0,5):''}</span>
+    <div class="big">${inr(d.collected)}</div><span class="sub">collected · ${d.paid} of ${d.customers} paid</span><br>
+    <span class="chip ${d.status==='closed'?'ok':'warn'}" style="display:inline-block;margin-top:6px">${d.week_date?(d.status==='closed'?'Closed':'Open'):'No week'}</span></button>`}).join('');
+  const dbl=ds.filter(d=>d.doubles>0),od=ds.reduce((t,d)=>t+d.overdue,0);
+  const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
+    +(od?`<button class="al a" data-d="${esc(ds.find(d=>d.overdue)&&ds.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue</span><span>View &rsaquo;</span></button>`:'')
+    +((pend||fail)?`<button class="al a" data-go="queue"><span>${pend?pend+' entries waiting to sync':''}${pend&&fail?' · ':''}${fail?fail+' rejected':''}</span><span>Queue &rsaquo;</span></button>`:'');
+  const qa=(id,k,bg,col,label,badge)=>`<button data-qa="${id}"><span class="ib" style="background:${bg}">${ic(k,col,26)}</span>${label}${badge?`<span class="bd">${badge}</span>`:''}</button>`;
+  return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1"><h1>Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}</p></div>${S.online?'':'<span class="chip warn">Offline</span>'}</div></header>
+  <main><p class="sub" style="margin:2px 2px 8px">Choose a district</p>
+  ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
+  ${ds.length>1?`<div class="card" style="display:flex;justify-content:space-between"><span>Both districts · collected</span><b>${inr(tot)}</b></div>`:''}
+  ${alerts}
+  <p class="sub" style="margin:14px 2px 8px">Quick actions</p>
+  <div class="card"><div class="qa">
+   ${qa('loan','loan','#E6F1FB','#185FA5','New loan')}
+   ${qa('exp','exp','#FAECE7','#993C1D','Expenses')}
+   ${qa('queue','sync','#EAF3DE','#3B6D11','Queue & sync',pend+fail||'')}
+   ${admin?qa('order','order','#EEEDFE','#534AB7','Route order'):''}
+   ${admin?qa('excel','excel','#E1F5EE','#0F6E56','Excel controls'):''}
+   ${admin?qa('maint','gear','#FAEEDA','#854F0B','Maintenance'):''}
+  </div></div>
+  <div class="card" style="display:flex;justify-content:space-between;align-items:center"><span class="sub" style="margin:0">Signed in as ${esc(S.user.name)} (${esc(S.user.role)})${lastSync?' · synced '+Math.max(0,Math.round((Date.now()-lastSync)/60000))+' min ago':''}</span><button class="sm" id="lo">${ic('out','currentColor',14)} Sign out</button></div></main>`;
+}
+function pickDist(title,fn){
+  const ds=(S.dash||[]);
+  if(ds.length===1){fn(ds[0].district_id);return}
+  const m=document.createElement('div');m.className='modal';
+  m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">${esc(title)}</h1><p class="sub">Which district?</p>${ds.map((d,i)=>`<button data-p="${esc(d.district_id)}" style="width:100%;margin-top:8px;border:2px solid ${DCOL[i%DCOL.length]};text-align:left;padding:12px"><b>${esc(d.name)}</b></button>`).join('')}<button id="pk_x" style="width:100%;margin-top:12px">Cancel</button></div>`;
+  document.body.appendChild(m);$('#pk_x').onclick=()=>m.remove();
+  m.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{m.remove();fn(b.dataset.p)});
+}
+function bindDashboard(){
+  if(S.hs==='maint'||S.hs==='cats'){bindMaint();return}
+  document.querySelectorAll('.dc,.al[data-d]').forEach(b=>b.onclick=()=>{if(b.dataset.f)S.filter=b.dataset.f;enterDist(b.dataset.d,b.dataset.tab)});
+  document.querySelectorAll('[data-go="queue"]').forEach(b=>b.onclick=()=>enterDist(S.dist,'queue'));
+  document.querySelectorAll('[data-qa]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.qa;
+    if(k==='queue')return enterDist(S.dist,'queue');
+    if(k==='maint'||k==='cats'){S.hs=k;render();window.scrollTo(0,0);return}
+    if(k==='loan')return pickDist('New loan',id=>{switchDist(id,true);S.home=false;S.tab='collect';S.nlPick=true;render();newLoanModal()});
+    if(k==='exp')return pickDist('Expenses',id=>{switchDist(id,true);S.home=false;S.tab='cash';S.cbRoute=(S.snap.cashbook&&S.snap.cashbook.lines[0])?S.snap.cashbook.lines[0].route_id:'all';render();window.scrollTo(0,0)});
+    if(k==='order')return pickDist('Route order',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='order';render();window.scrollTo(0,0)});
+    if(k==='excel')return pickDist('Excel controls',id=>{switchDist(id,true);S.home=false;S.tab='more';S.sub='excel';S.xl.status=null;render();window.scrollTo(0,0)});
+  });
+  const lo=$('#lo');if(lo)lo.onclick=()=>{if(S.queue.some(o=>!o.failed)&&!confirm('Entries are still waiting to sync. They stay on this phone. Sign out anyway?'))return;logout()};
+}
+
+/* ============ expense categories (one list for all districts) ============ */
+const activeCats=()=>((S.db&&S.db.categories)||[]).filter(c=>isOn_(c.active));
+function catChips(){
+  const cs=activeCats();
+  if(!cs.length)return`<p class="sub" style="margin:6px 0">${S.user.role==='admin'?'No categories yet. Add them from the dashboard (Expenses &gt; Categories).':'No categories yet.'}</p>`;
+  return`<div class="catc" id="x_c">${cs.map(c=>`<button type="button" data-cat="${esc(c.name)}" class="${S.xcat===c.name?'on':''}">${esc(c.name)}</button>`).join('')}</div>`;
+}
+function catsView(){
+  const cs=activeCats();
+  return`<header><div class="row"><button class="sm" id="mback">&larr; Home</button><b>Expense categories</b><span></span></div></header><main>
+  <p class="sub" style="margin:0 2px 10px">One list for all districts. Removing a category hides it from new expenses. Old expenses keep their category.</p>
+  <div class="card"><div class="row"><input id="c_n" placeholder="New category, e.g. Petrol" style="flex:1"><button class="pri" id="c_a">Add</button></div><div class="err" id="c_e"></div></div>
+  ${cs.length?cs.map(c=>`<div class="card"><div class="row"><b>${esc(c.name)}</b><button class="sm" data-rm="${esc(c.cat_id)}">Remove</button></div></div>`).join(''):'<div class="empty">No categories yet.</div>'}</main>`;
+}
+
+/* ============ maintenance: districts and routes (admin) ============ */
+function maintView(){
+  const db=S.db||{},ds=db.districts||[],rs=db.routes||[];
+  if(S.user.role!=='admin')return`<header><div class="row"><button class="sm" id="mback">&larr; Home</button></div></header><main><div class="empty">Only admin can use Maintenance.</div></main>`;
+  const loansOn=rid=>db.loans.filter(l=>l.route_id===rid&&l.status==='open').length;
+  const blocks=ds.map((d,i)=>{const mine=rs.filter(r=>(r.district_id||'D1')===d.district_id);
+    return`<div class="card" style="border-left:5px solid ${DCOL[i%DCOL.length]}"><div class="row"><b style="font-size:15px">${esc(d.name)}</b><span><button class="sm" data-dn="${esc(d.district_id)}">Rename</button> <button class="tg ${isOn_(d.active)?'on':'off'}" data-dt="${esc(d.district_id)}">${isOn_(d.active)?'Active':'Inactive'}</button></span></div>
+    <p class="sub">${mine.filter(r=>isOn_(r.active)).length} routes active</p>
+    ${mine.map(r=>`<div class="row" style="padding:7px 0;border-top:1px solid var(--bd);${isOn_(r.active)?'':'color:var(--mut)'}"><span>${esc(r.name)}<br><span class="sub">${loansOn(r.route_id)} open loans</span></span><span><button class="sm" data-rn="${esc(r.route_id)}">Rename</button> <button class="tg ${isOn_(r.active)?'on':'off'}" data-rt="${esc(r.route_id)}">${isOn_(r.active)?'Active':'Inactive'}</button></span></div>`).join('')||'<p class="sub">No routes yet.</p>'}
+    <button data-ra="${esc(d.district_id)}" style="width:100%;margin-top:8px">+ Add route to ${esc(d.name)}</button></div>`}).join('');
+  return`<header><div class="row"><button class="sm" id="mback">&larr; Home</button><b>Maintenance</b><span></span></div></header><main>
+  <p class="sub" style="margin:0 2px 10px">Nothing is deleted. An inactive route is hidden from Collect, and its history and old figures stay.</p>
+  ${blocks}<button class="pri" id="m_ad" style="width:100%">+ Add district</button>
+  <div class="card" style="margin-top:10px"><div class="row"><span><b>Expense categories</b><br><span class="sub">Add or remove the list used when entering expenses</span></span><button class="sm" data-qa="cats">Open</button></div></div></main>`;
+}
+function askText(title,label,val,okLabel){
+  return new Promise(res=>{
+    const m=document.createElement('div');m.className='modal';
+    m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">${esc(title)}</h1><label>${esc(label)}</label><input id="at_v" value="${esc(val||'')}"><div class="err" id="at_e"></div><div class="row" style="margin-top:12px"><button id="at_x" style="flex:1">Cancel</button><button class="pri" id="at_s" style="flex:1">${esc(okLabel||'Save')}</button></div></div>`;
+    document.body.appendChild(m);const i=$('#at_v');setTimeout(()=>{try{i.focus()}catch(e){}},50);
+    $('#at_x').onclick=()=>{m.remove();res(null)};
+    $('#at_s').onclick=()=>{const v=i.value.trim();if(!v){$('#at_e').textContent='Enter a name';return}m.remove();res(v)};
+  });
+}
+function bindMaint(){
+  const back=$('#mback');if(back)back.onclick=()=>{S.hs=null;render();window.scrollTo(0,0)};
+  document.querySelectorAll('[data-qa="cats"]').forEach(b=>b.onclick=()=>{S.hs='cats';render();window.scrollTo(0,0)});
+  const db=S.db||{};
+  const ad=$('#m_ad');if(ad)ad.onclick=async()=>{const n=await askText('Add district','District name','','Add');if(n)await tryOp({type:'districtAdd',name:n},'District added')};
+  document.querySelectorAll('[data-dn]').forEach(b=>b.onclick=async()=>{const d=db.districts.find(x=>x.district_id===b.dataset.dn);const n=await askText('Rename district','District name',d.name);if(n&&n!==d.name)await tryOp({type:'districtEdit',district_id:d.district_id,name:n},'District renamed')});
+  document.querySelectorAll('[data-dt]').forEach(b=>b.onclick=async()=>{const d=db.districts.find(x=>x.district_id===b.dataset.dt);const on=isOn_(d.active);
+    if(on&&!confirm('Make '+d.name+' inactive? It will be hidden from the dashboard. Nothing is deleted.'))return;
+    await tryOp({type:'districtEdit',district_id:d.district_id,active:!on},on?'District made inactive':'District made active')});
+  document.querySelectorAll('[data-ra]').forEach(b=>b.onclick=async()=>{const n=await askText('Add route','Route name','','Add');if(n)await tryOp({type:'routeAdd',district_id:b.dataset.ra,name:n},'Route added')});
+  document.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const r=db.routes.find(x=>x.route_id===b.dataset.rn);const n=await askText('Rename route','Route name',r.name);if(n&&n!==r.name)await tryOp({type:'routeEdit',route_id:r.route_id,name:n},'Route renamed')});
+  document.querySelectorAll('[data-rt]').forEach(b=>b.onclick=async()=>{const r=db.routes.find(x=>x.route_id===b.dataset.rt);const on=isOn_(r.active);
+    if(!on){await tryOp({type:'routeEdit',route_id:r.route_id,active:true},'Route made active');return}
+    const unpaid=db.loans.filter(l=>l.route_id===r.route_id&&l.status==='open'&&loanBalance_(db,l.loan_id)>0.009).length;
+    if(unpaid){if(!confirm(r.name+' has '+unpaid+' open loans with a balance. They will be hidden from Collect until you make the route active again. Make it inactive?'))return}
+    else if(!confirm('Make '+r.name+' inactive?'))return;
+    await tryOp({type:'routeEdit',route_id:r.route_id,active:false,confirm_unpaid:true},'Route made inactive')});
+  // categories
+  const ca=$('#c_a');if(ca)ca.onclick=async()=>{const v=$('#c_n').value.trim();if(!v){$('#c_e').textContent='Enter a category name';return}
+    if(await tryOp({type:'categoryAdd',name:v},'Category added'))S.hs='cats';else $('#c_e').textContent=S.toast};
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this category from new expenses?'))return;await tryOp({type:'categoryRemove',cat_id:b.dataset.rm},'Category removed')});
+}
+
 /* ============ boot ============ */
 window.addEventListener('online',()=>{S.online=true;render();syncNow(false)});
 window.addEventListener('offline',()=>{S.online=false;render()});
@@ -888,7 +1064,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator
   const a=await kvGet('auth'),d=await kvGet('data');
   if(d)S.data=d;
   if(a&&a.user){S.user=a.user;S.token=a.token}
-  await refreshQueue();rebuild();render();
+  await refreshQueue();rebuild();S.home=true;render();
   if(S.token&&navigator.onLine)syncNow(false);
 })();
 </script>
