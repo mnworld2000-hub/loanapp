@@ -66,9 +66,9 @@ input.amt{text-align:right}
 .dd button.dc{position:relative;padding-top:16px}
 .dc .stag{position:absolute;top:-10px;left:12px;font-size:11px;font-weight:600;background:#fff;padding:3px 10px;border-radius:10px;border:1.5px solid}
 .dc .os{font-size:10px;letter-spacing:.4px;margin-top:10px;display:block}.dc .ov{font-size:20px;font-weight:600;display:block}
-.dc .kv{margin-top:8px;border-top:.5px solid var(--bd);padding-top:6px;font-size:11px;line-height:1.7}.dc .kv div{display:flex;justify-content:space-between;gap:6px}.dc .kv b{font-weight:600;text-align:right}
-.dd button.dc.sel .kv{border-top-color:rgba(255,255,255,.3)}
-.hero .lg{margin-top:8px;font-size:11px;display:flex;gap:10px;flex-wrap:wrap}.hero .lg span{display:flex;align-items:center;gap:4px}.hero .lg i{width:8px;height:8px;border-radius:4px;display:inline-block}
+.dc .dkv{margin-top:8px;border-top:.5px solid var(--bd);padding-top:6px;font-size:11px;line-height:1.7}.dc .dkv div{display:flex;justify-content:space-between;gap:6px}.dc .dkv b{font-weight:600;text-align:right}
+.dd button.dc.sel .dkv{border-top-color:rgba(255,255,255,.3)}
+.hero .hlg{margin-top:8px;font-size:11px;display:flex;gap:10px;flex-wrap:wrap}.hero .hlg span{display:flex;align-items:center;gap:4px}.hero .hlg i{width:8px;height:8px;border-radius:4px;display:inline-block}
 .hero .rg{position:relative;width:78px;height:78px;flex:none}.hero .rg .ct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .hero .rg b{font-size:19px;line-height:1}.hero .rg span{font-size:10px;color:#9FE1CB;margin-top:2px}
 .card.inact{border:2px solid #E24B4A;background:#FCEBEB}
@@ -154,7 +154,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=28"></script>
+<script src="shared.js?v=29"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -1114,7 +1114,7 @@ function dashboardView(){
     const isSel=sel===d.district_id,st=isSel?' sel':' dim';
     return`<button class="dc${st}" data-d="${esc(d.district_id)}" style="${isSel?'background:'+col+';border-color:'+col:'border-color:'+col}">${isSel?`<span class="stag" style="color:${col};border-color:${col}">&#10003; Selected</span>`:''}<div class="row"><b style="font-size:15px">${esc(d.name)}</b><span class="go" data-open="1" role="button" aria-label="Open ${esc(d.name)}" style="${isSel?'background:#fff;color:'+col:'border:1.5px solid '+col+';color:'+col}">&rsaquo;</span></div><span class="sub" style="display:block">${d.customers} customers · ${d.routes} routes</span>
     <span class="os sub">OUTSTANDING</span><span class="ov">&#8377;${inr(d.outstanding)}</span>
-    <div class="kv"><div><span class="sub" style="margin:0">Closing balance</span><b>&#8377;${inr(d.closing)}</b></div><div><span class="sub" style="margin:0">${d.week_date?'Week '+fmtDate(d.week_date).slice(0,5):'Week'}</span><b>${d.week_date?(d.status==='closed'?'Closed':'Open'):'Not started'}</b></div><div><span class="sub" style="margin:0">Last entry</span><b>${lastTxt(d.last_entry)}</b></div></div></button>`}).join('');
+    <div class="dkv"><div><span class="sub" style="margin:0">Closing balance</span><b>&#8377;${inr(d.closing)}</b></div><div><span class="sub" style="margin:0">${d.week_date?'Week '+fmtDate(d.week_date).slice(0,5):'Week'}</span><b>${d.week_date?(d.status==='closed'?'Closed':'Open'):'Not started'}</b></div><div><span class="sub" style="margin:0">Last entry</span><b>${lastTxt(d.last_entry)}</b></div></div></button>`}).join('');
   const dbl=scope.filter(d=>d.doubles>0),od=scope.reduce((a,d)=>a+d.overdue,0),pend=S.queue.filter(o=>!o.failed).length,fail=S.queue.filter(o=>o.failed).length;
   const alerts=dbl.map(d=>`<button class="al r" data-d="${esc(d.district_id)}" data-tab="cash"><span>${d.doubles} possible ${d.doubles===1?'double':'doubles'} · ${esc(d.name)}</span><span>Check &rsaquo;</span></button>`).join('')
     +(od?`<button class="al a" data-d="${esc(scope.find(d=>d.overdue).district_id)}" data-f="od"><span>${od} customers overdue${sel?' · '+esc(selName):''}</span><span>View &rsaquo;</span></button>`:'');
@@ -1125,7 +1125,7 @@ function dashboardView(){
   const syncTxt=lastSync?new Date(lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
   return`<header><div style="display:flex;align-items:center;gap:10px">${LOGO}<div style="flex:1;min-width:0"><h1 style="font-size:20px;color:#085041">Loan Collection</h1><p class="sub">${gr}, ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div><button class="rf" id="rfs" aria-label="Sync now">${ic('sync','#0F6E56',20)}</button></div></header>
   <main>
-  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="lg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
+  <div class="hero"><div><div class="k">COLLECTED THIS WEEK · ${esc(selName).toUpperCase()}</div><div class="v">&#8377;${inr(coll)}</div><div class="hlg"><span><i style="background:#5DCAA5"></i>${paid} paid</span><span><i style="background:#EF9F27"></i>${notPaid} not paid</span><span><i style="background:#F09595"></i><b style="color:#F7C1C1">${inact} inactive</b></span></div></div>${ring}</div>
   <p style="margin:4px 2px 8px;font-size:15px;font-weight:600">Districts <span class="sub" style="font-weight:400">· tap to select, &rsaquo; to open</span></p>
   ${ds.length?`<div class="dd">${cards}</div>`:'<div class="empty">No active district. Open Maintenance to add one.</div>'}
   <div class="trc"><div class="row"><b style="font-size:15px">Weekly trend</b><span class="chip ok">${esc(selName)} · ${rows.length} weeks</span></div>
