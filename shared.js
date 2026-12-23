@@ -283,14 +283,29 @@ function applyOp_(db, op, user, at) {
   } else if (type === 'loanEdit') {
     const l = loanOf(op.loan_id);
     if (!l) throw new Error('Loan not found');
-    const customer = String(op.customer || '').trim();
-    if (!customer) throw new Error('Customer name needed');
-    const weekly = Number(op.weekly_amt);
-    if (!(weekly > 0) || weekly > 10000000) throw new Error('Bad weekly amount');
-    if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
-    const ph = (Array.isArray(op.phones) ? op.phones : []).map(cleanPhone_).filter(Boolean);
-    const vals = { customer: customer.slice(0, 80), agent: String(op.agent || '').trim().slice(0, 60), weekly_amt: round2_(weekly), route_id: op.route_id,
-                   phone: ph[0] || '', phone2: ph.slice(1).join(',') };
+    // Only the fields that were sent are changed, so two people editing different fields do not undo each other.
+    const vals = {};
+    if (op.customer !== undefined) {
+      const customer = String(op.customer || '').trim();
+      if (!customer) throw new Error('Customer name needed');
+      vals.customer = customer.slice(0, 80);
+    }
+    if (op.agent !== undefined) vals.agent = String(op.agent || '').trim().slice(0, 60);
+    if (op.weekly_amt !== undefined) {
+      const weekly = Number(op.weekly_amt);
+      if (!(weekly > 0) || weekly > 10000000) throw new Error('Bad weekly amount');
+      vals.weekly_amt = round2_(weekly);
+    }
+    if (op.route_id !== undefined) {
+      if (!db.routes.some(function (r) { return r.route_id === op.route_id; })) throw new Error('Unknown route');
+      vals.route_id = op.route_id;
+    }
+    if (op.phones !== undefined) {
+      const ph = (Array.isArray(op.phones) ? op.phones : []).map(cleanPhone_).filter(Boolean);
+      vals.phone = ph[0] || '';
+      vals.phone2 = ph.slice(1).join(',');
+    }
+    if (!Object.keys(vals).length) throw new Error('Nothing to change');
     Object.assign(l, vals);
     fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
 

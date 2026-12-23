@@ -89,7 +89,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=16"></script>
+<script src="shared.js?v=18"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -152,8 +152,8 @@ async function refreshQueue(){
 /* Quiet background sync: the phone copy is always used first; the server is updated
    a few seconds after a save and refreshed every few minutes. The screen is only redrawn
    if something actually changed (and never while you are typing). */
-let lastSync=0,syncTimer=null;
-const SYNC_EVERY=3*60*1000, SYNC_AFTER_SAVE=5000, SYNC_MIN_GAP=60*1000;
+let lastSync=0,lastFull=0,syncTimer=null;
+const SYNC_EVERY=3*60*1000, SYNC_AFTER_SAVE=5000, SYNC_MIN_GAP=60*1000, FULL_EVERY=15*60*1000;
 const sigOf=d=>{if(!d)return'';const o=Object.assign({},d);delete o.server_time;return JSON.stringify(o)};
 const typing=()=>{const a=document.activeElement;return !!a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)};
 function scheduleSync(ms){clearTimeout(syncTimer);syncTimer=setTimeout(()=>{if(navigator.onLine)syncNow(false)},ms)}
@@ -166,14 +166,20 @@ async function syncNow(manual){
   let ok=false,changed=false,bad=0;
   try{
     const before=S.sig||sigOf(S.data);
-    const j=await api('sync',{ops});
-    const byId={};(j.results||[]).forEach(r=>byId[r.entry_id]=r);
-    for(const o of ops){const r=byId[o.entry_id];
-      if(r&&r.ok)await qDel(o.entry_id);
-      else if(r){o.failed=r.error||'Rejected';await qPut(o)}}
-    S.sig=sigOf(j.data);changed=S.sig!==before;
-    S.data=j.data;await kvSet('data',S.data);ok=true;lastSync=Date.now();
-    bad=(await qAll()).filter(o=>o.failed).length;
+    // Ask "anything new since version X?" when there is nothing to send. The server then answers
+    // in a blink without sending the database. A full copy is still fetched at least every 15 min.
+    const since=(!ops.length&&!manual&&S.data&&S.data.ver&&Date.now()-lastFull<FULL_EVERY)?S.data.ver:undefined;
+    const j=await api('sync',{ops,since});
+    if(j.unchanged){ok=true;lastSync=Date.now()}
+    else{
+      const byId={};(j.results||[]).forEach(r=>byId[r.entry_id]=r);
+      for(const o of ops){const r=byId[o.entry_id];
+        if(r&&r.ok)await qDel(o.entry_id);
+        else if(r){o.failed=r.error||'Rejected';await qPut(o)}}
+      S.sig=sigOf(j.data);changed=S.sig!==before;
+      S.data=j.data;await kvSet('data',S.data);ok=true;lastSync=lastFull=Date.now();
+      bad=(await qAll()).filter(o=>o.failed).length;
+    }
   }catch(e){ if(manual)toast(e.message||'Could not reach the server') }
   S.busy=false;
   if(ok&&(changed||ops.length||manual)){await refreshQueue();rebuild()}
@@ -485,7 +491,7 @@ function opLabel(o){
     case 'reverse':return['Undo payment',''];
     case 'loanStatus':return[(o.status==='closed'?'Close':'Reopen')+' loan · '+nm(o.loan_id),''];
     case 'routeCash':return['Cash in hand · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),inr(o.amount)];
-    case 'loanEdit':return['Edit details · '+o.customer,''];
+    case 'loanEdit':return['Edit details · '+(o.customer||nm(o.loan_id)),''];
     case 'routeOrder':return['Route order',(o.order||[]).map(id=>((S.db&&S.db.routes.find(r=>r.route_id===id)||{}).name||id)).join(' > ')];
     case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
     case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
@@ -663,7 +669,16 @@ function editModal(id,focusPhone){
     const name=$('#e_name').value.trim(),w=Number($('#e_w').value.replace(/[^\d.]/g,''));
     if(!name){$('#e_e').textContent='Enter the customer name';return}
     if(!(w>0)){$('#e_e').textContent='Enter the weekly amount';return}
-    if(await tryOp({type:'loanEdit',loan_id:h.loan_id,customer:name,agent:$('#e_a').value.trim(),weekly_amt:w,route_id:$('#e_r').value,phones:readPh()},'Details saved'))m.remove();
+    // send only what was changed, so a second person's edit to other fields is not undone
+    const op={type:'loanEdit',loan_id:h.loan_id};
+    const agent=$('#e_a').value.trim(),route=$('#e_r').value,ph=readPh();
+    if(name!==String(h.customer||'').trim())op.customer=name;
+    if(agent!==String(h.agent||'').trim())op.agent=agent;
+    if(w!==Number(h.weekly_amt))op.weekly_amt=w;
+    if(route!==h.route_id)op.route_id=route;
+    if(JSON.stringify(ph)!==JSON.stringify((h.phones||[]).map(telNum).filter(Boolean)))op.phones=ph;
+    if(Object.keys(op).length<3){m.remove();toast('No changes to save');return}
+    if(await tryOp(op,'Details saved'))m.remove();
     else $('#e_e').textContent=S.toast;
   };
 }
