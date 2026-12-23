@@ -89,6 +89,13 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
 .fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
 .fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
+.hb5{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}.hb5 button{font-size:10.5px;padding:7px 0;min-width:0}
+.hbar button.on.up{background:#FAEEDA;color:#633806}
+.fp.pl{border-color:#993C1D;color:#712B13}.fp.px{border-color:#854F0B;color:#633806}.fp.pl.on{background:#993C1D;border-color:#993C1D;color:#fff}.fp.px.on{background:#854F0B;border-color:#854F0B;color:#fff}
+.uprow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:.5px solid var(--bd);font-size:12px}.uprow:last-child{border-bottom:0}
+.upt{color:var(--mut);flex:none;width:44px}.upg{flex:none;border-radius:8px;padding:1px 7px;font-size:11px}
+.upl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.upl b{font-weight:600}.upa{flex:none;font-weight:600}
+.uprow.undone{opacity:.55;text-decoration:line-through}
 .qb button{border-top-width:4px}
 .qb button .dn{font-size:11px;font-weight:600;margin:0}
 .dc .go{display:inline-flex;width:26px;height:26px;border-radius:13px;align-items:center;justify-content:center;font-size:18px;line-height:1}
@@ -345,20 +352,22 @@ function render(){
   if(S.tab==='more'&&S.sub==='start'&&!S.hist){a.innerHTML=startWeekPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindStartWeek();return}
   if(S.tab==='more'&&S.sub==='excel'&&!S.hist){a.innerHTML=excelPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindExcel();return}
   if(S.hist){a.innerHTML=historyView(closed)+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindHistory(closed);return}
-  const isCash=S.tab==='cash';
-  const tile=isCash?`<span style="width:42px;height:42px;border-radius:13px;background:#E1F5EE;display:flex;align-items:center;justify-content:center;flex:none">${ic('cash','#0F6E56',26)}</span>`:`<span style="width:42px;height:42px;border-radius:13px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex:none">${ic('collect','#185FA5',26)}</span>`;
+  const isCash=S.tab==='cash',isUp=S.tab==='updated';
+  const tile=isUp?`<span style="width:42px;height:42px;border-radius:13px;background:#FAEEDA;display:flex;align-items:center;justify-content:center;flex:none">${ic('clock','#854F0B',26)}</span>`:isCash?`<span style="width:42px;height:42px;border-radius:13px;background:#E1F5EE;display:flex;align-items:center;justify-content:center;flex:none">${ic('cash','#0F6E56',26)}</span>`:`<span style="width:42px;height:42px;border-radius:13px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex:none">${ic('collect','#185FA5',26)}</span>`;
   a.innerHTML=`
-  <header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${tile}<div style="min-width:0"><h1>${esc(isCash?'Cash book':S.tab==='more'?'More':'Collection')}</h1>
+  <header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${tile}<div style="min-width:0"><h1>${esc(isUp?'Last updated':isCash?'Cash book':S.tab==='more'?'More':'Collection')}</h1>
   <p class="sub">${esc(sn.district||'')} · <button type="button" id="wkpick" class="wkp" aria-label="Change week">Week ${fmtDate(sn.week_date)||'not started'} &#9662;</button> · ${esc(S.user.name)}</p></div></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
    ${S.online?'':'<span class="chip warn">Offline</span>'}
    ${closed?'<span class="chip ok">Closed</span>':'<span class="chip warn">Open</span>'}
    ${pend?`<span class="chip warn">${pend} waiting</span>`:''}${fail?`<span class="chip bad">${fail} rejected</span>`:''}
   </div></div></header>
-  <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):moreView()}</main>
-  <nav class="hbar">
+  <main>${S.tab==='collect'?collectView(closed):S.tab==='cash'?cashView(closed):isUp?updatedView():moreView()}</main>
+  <nav class="hbar hb5">
    <button data-t="collect" class="${S.tab==='collect'?'on bl':''}">${ic('collect','#185FA5',20)}Collect</button>
    <button data-t="cash" class="${S.tab==='cash'?'on':''}">${ic('cash','#0F6E56',20)}Cash book</button>
+   <button data-t="updated" class="${isUp?'on up':''}">${ic('clock','#854F0B',20)}Updated</button>
+   <button data-t="queue">${ic('sync','#3B6D11',20)}Queue${pend+fail?' ('+(pend+fail)+')':''}</button>
    <button id="gohome" aria-label="Back to dashboard">${ic('home','#085041',20)}Home</button>
   </nav>${S.toast?`<div class="toast">${esc(S.toast)}</div>`:''}`;
   a.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.sub=null;render()});
@@ -366,6 +375,7 @@ function render(){
   const wp=$('#wkpick');if(wp)wp.onclick=weekPicker;
   if(S.tab==='collect')bindCollect(closed);
   if(S.tab==='cash')bindCash(closed);
+  if(isUp)bindUpdated();
   if(S.tab==='queue')bindQueue();
   if(S.tab==='more')bindMore();
 }
@@ -389,7 +399,7 @@ function collectView(closed){
   const inRoute=sn.loans.filter(l=>l.route_id===S.route);
   const paidC=l=>!l.inactive&&l.entries.some(e=>e.mode!=='upi'),paidU=l=>!l.inactive&&l.entries.some(e=>e.mode==='upi');
   const FIL=[['all','All',inRoute.length,''],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
-  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} ${f[2]}</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
+  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
   const SORTS=[['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first'],['route','Route order (as in Excel)']];
   const sortKey=S.sort||'name';
   const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
@@ -411,6 +421,7 @@ function collectView(closed){
   else if(sortKey==='bal')list.sort((x,y)=>y.balance-x.balance||byName(x,y));
   else if(sortKey==='wk')list.sort((x,y)=>y.weekly_amt-x.weekly_amt||byName(x,y));
   else if(sortKey==='np'){const r=l=>l.inactive?2:l.entries.length?1:0;list.sort((x,y)=>r(x)-r(y)||byName(x,y))}
+  list=list.filter(l=>!l.inactive).concat(list.filter(l=>l.inactive)); // inactive customers always go to the end
   const waiting=qIds();
   const cards=list.map(l=>{
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
@@ -429,6 +440,43 @@ function collectView(closed){
     <button class="pri" data-s="${l.loan_id}">Save</button></div>`}</div>`}).join('');
   const sum=list.reduce((t,l)=>t+l.paid_week,0);
   return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
+}
+/* ---- Last updated: this week's collections, loans given and expenses of the selected district, newest first ---- */
+function updatedList(){
+  const sn=S.snap,db=S.db,week=sn.week_date,did=sn.district_id;
+  const routeName={},routeOn={};
+  (db.routes||[]).forEach(r=>{routeName[r.route_id]=r.name;if((r.district_id||'D1')===did)routeOn[r.route_id]=1});
+  const loanOf={};(db.loans||[]).forEach(l=>{loanOf[l.loan_id]=l});
+  const undone={};(db.payments||[]).forEach(p=>{if(p.reverses_entry_id)undone[p.reverses_entry_id]=1});
+  const out=[];
+  (db.payments||[]).forEach(p=>{const l=loanOf[p.loan_id];if(!l||!routeOn[l.route_id]||p.week_date!==week||p.amount<=0)return;
+    out.push({k:'c',at:p.entered_at||'',route:routeName[l.route_id]||'',who:l.customer,loan:l.loan_id,mode:p.mode,amt:p.amount,undone:!!undone[p.entry_id]})});
+  (db.dis||[]).forEach(x=>{const l=loanOf[x.loan_id];if(!l||!routeOn[l.route_id]||x.week_date!==week)return;
+    out.push({k:'l',at:x.entered_at||'',route:routeName[l.route_id]||'',who:l.customer,loan:l.loan_id,mode:x.adapu_mode,amt:x.adapu,undone:false})});
+  (db.exp||[]).forEach(x=>{if(!routeOn[x.route_id]||x.week_date!==week)return;
+    out.push({k:'e',at:x.entered_at||'',route:routeName[x.route_id]||'',who:x.category||x.note||'Expense',loan:'',mode:x.mode,amt:x.amount,undone:false})});
+  out.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);
+  return out;
+}
+function updatedView(){
+  const all=updatedList(),f=S.upF||'all';
+  const KIND=[['all','All',null],['c','Collection','pc'],['l','Loan','pl'],['e','Expense','px']];
+  const cnt=k=>k==='all'?all.length:all.filter(x=>x.k===k).length;
+  const pills=KIND.map(k=>`<button data-uf="${k[0]}" class="fp ${k[2]||''} ${f===k[0]?'on':''}">${k[1]} (${cnt(k[0])})</button>`).join('');
+  const list=f==='all'?all:all.filter(x=>x.k===f);
+  const today=nowStr().slice(0,10);
+  const tm=t=>{if(!t)return'';if(t.slice(0,10)!==today)return t.slice(8,10)+'.'+t.slice(5,7);let h=Number(t.slice(11,13));const ap=h>=12?'p':'a';h=h%12||12;return h+':'+t.slice(14,16)+ap};
+  const TAG={c:['Coll','#E1F5EE','#085041'],l:['Loan','#FAECE7','#712B13'],e:['Exp','#FAEEDA','#633806']};
+  const mode=x=>x.k==='l'?'given '+(x.mode==='upi'?'UPI':'cash'):(x.mode==='upi'?'UPI':'cash');
+  const rows=list.map(x=>{const t=TAG[x.k];
+    return`<div class="uprow${x.undone?' undone':''}" ${x.loan?`data-uh="${esc(x.loan)}" style="cursor:pointer"`:''}><span class="upt">${tm(x.at)}</span><span class="upg" style="background:${t[1]};color:${t[2]}">${t[0]}</span><span class="upl"><b>${esc(x.route)}</b> · ${esc(x.who)} · ${mode(x)}${x.undone?' · undone':''}</span><b class="upa">${inr(x.amt)}</b></div>`}).join('');
+  return`<div class="fpw"><div class="fps">${pills}</div></div>
+  <p class="sub" style="margin:6px 2px 8px">Newest first · this week only · tap a customer line to open it</p>
+  ${rows?`<div class="card" style="padding:2px 10px">${rows}</div>`:'<div class="empty">Nothing entered this week yet.</div>'}`;
+}
+function bindUpdated(){
+  document.querySelectorAll('[data-uf]').forEach(b=>b.onclick=()=>{S.upF=b.dataset.uf;render()});
+  document.querySelectorAll('[data-uh]').forEach(r=>r.onclick=()=>openHistory(r.dataset.uh));
 }
 /* sort menu and week picker (Collect and Cash book screens) */
 function sortMenu(){
@@ -1129,6 +1177,7 @@ const ICONS={
  excel:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
  report:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  pin:'<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  sort:'<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
