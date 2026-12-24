@@ -86,6 +86,9 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .wkp{background:none;border:0;padding:0;font:inherit;color:#185FA5;text-decoration:underline;cursor:pointer;min-width:0}
 .sortb{width:42px;border:1.5px solid #185FA5;background:#E6F1FB;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
 .reob{border:1.5px solid #d4a017;background:#FFF3CD;color:#7a5a00;font-weight:600;border-radius:8px;padding:0 10px;flex:none;font-size:13px;white-space:nowrap}
+.stk{position:sticky;top:var(--hh,0px);z-index:4;box-shadow:0 6px 8px -4px rgba(0,0,0,.18)}
+.qxw{position:relative;flex:1;min-width:0;display:flex}.qxw input{padding-right:36px}
+.qx{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:26px;height:26px;padding:0;border:0;border-radius:13px;background:#dde1e6;color:#444;font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center}
 .ro{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;margin-bottom:6px;border:1px solid var(--bd);border-radius:12px;background:var(--card);transition:transform .12s}
 .ro.off{opacity:.55}
 .ron{width:28px;height:28px;border-radius:14px;background:#E6F1FB;color:#185FA5;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
@@ -99,6 +102,8 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
 .fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
 .fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
+.fp.nl{border-color:#3B6D11;color:#27500A;background:#EAF3DE;font-weight:600}
+.lrow{display:flex;align-items:center;gap:8px;padding:11px 12px;margin-bottom:6px;background:var(--card);border:1px solid var(--bd);border-radius:12px;cursor:pointer}.lrow .nm{margin:0}.lrow.inact{border-color:var(--bad);background:var(--badbg)}.lar{font-size:24px;color:var(--mut);line-height:1;flex:none}
 .hbar.hb5{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.hbar.hb5::-webkit-scrollbar{display:none}
 .hbar.hb5 button{flex:none;width:calc((100% - 6px)/4.35);font-size:10.5px;padding:7px 0;min-width:0}
 .hbw{position:fixed;bottom:8px;left:12px;right:12px;max-width:616px;margin:0 auto;z-index:6}
@@ -129,6 +134,13 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .wkc .sg i{animation:wkb 1s ease-in-out infinite}
 .hero{box-sizing:border-box;height:112px;padding:12px;margin-bottom:20px}.hero .v{font-size:26px;margin-top:4px}.hero .hlg{margin-top:4px}
 @media (prefers-reduced-motion:reduce){.wkc .sg i{animation:none}}
+@keyframes ndg{0%,100%{box-shadow:0 0 0 0 rgba(217,119,6,0);background-color:#fff}50%{box-shadow:0 0 0 4px rgba(217,119,6,.45);background-color:#FFF4DC}}
+input.nudge{border:1.5px solid #D97706;animation:ndg 1.1s ease-in-out infinite}
+.ndb{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--tx);margin-top:12px;padding:10px;border:1.5px solid transparent;border-radius:10px}
+.ndb.nudge{border-color:#D97706;animation:ndg 1.1s ease-in-out infinite}
+.ndt{margin-left:auto;font-size:11px;font-weight:700;color:#B45309;text-transform:uppercase;letter-spacing:.04em}
+@media (prefers-reduced-motion:reduce){input.nudge,.ndb.nudge{animation:none;background-color:#FFF4DC}}
+
 .dst{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(135deg,#E6F1FB 0%,#EEEDFE 55%,#FBEAF0 100%);border:1px solid #CECBF6;border-radius:14px;padding:7px 10px}
 .dst b{font-weight:600;font-size:13px;color:#26215C;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dst p{margin:0;font-size:10px;color:#534AB7}
 .dsi{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#534AB7,#185FA5);display:flex;align-items:center;justify-content:center;flex:none}
@@ -202,8 +214,8 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 .nt .ti{font-size:15px;font-weight:600}
 .nt .df{font-size:12px;font-weight:600;padding:3px 10px;border-radius:8px;white-space:nowrap}
 .nt p{margin:6px 0 0;font-size:13px}
-.nt.up{background:rgba(24,95,165,.12);color:var(--pri)}.nt.up .df{background:var(--pri);color:#fff}
-.nt.dn{background:var(--badbg);color:var(--bad)}.nt.dn .df{background:var(--bad);color:var(--card)}
+.nt.up{background:var(--badbg);color:var(--bad)}.nt.up .df{background:var(--bad);color:var(--card)}
+.nt.dn{background:var(--okbg);color:var(--ok)}.nt.dn .df{background:var(--ok);color:var(--card)}
 .nt.ok{background:var(--okbg);color:var(--ok)}.nt.ok .df{background:var(--ok);color:var(--card)}
 .nt.no{background:var(--bg);color:var(--mut)}
 .cbi{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--bd)}
@@ -221,7 +233,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=34"></script>
+<script src="shared.js?v=35"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -473,12 +485,12 @@ function collectView(closed){
   const inRoute=sn.loans.filter(l=>l.route_id===S.route);
   const paidC=l=>!l.inactive&&l.entries.some(e=>e.mode!=='upi'),paidU=l=>!l.inactive&&l.entries.some(e=>e.mode==='upi');
   const FIL=[['all','All',inRoute.length,''],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
-  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
+  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`+(f[0]==='all'?'<button type="button" id="newloan2" class="fp nl">+ New loan</button>':'')).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
   const SORTS=[['route','Route order (as in Excel)'],['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first']];
   const sortKey=S.sort||'route';
-  const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+  const rt=`<div class="card stk"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
-  <div class="row" style="margin-top:8px;align-items:stretch"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1"><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button><button type="button" id="reordbtn" class="reob">&equiv; Reorder</button></div>
+  <div class="row" style="margin-top:8px;align-items:stretch"><div class="qxw"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1">${S.q?'<button type="button" class="qx" id="qx" aria-label="Clear search">&times;</button>':''}</div><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button><button type="button" id="reordbtn" class="reob">&equiv; Reorder</button></div>
   <div class="fpw"><div class="fps">${fpills}</div></div>
   <p class="sub" style="margin:6px 0 0;color:#185FA5">Sorted by: ${esc((SORTS.find(x=>x[0]===sortKey)||SORTS[0])[1])}</p></div>`;
   let list=inRoute.slice();
@@ -498,7 +510,12 @@ function collectView(closed){
   else if(sortKey==='np'){const r=l=>l.inactive?2:l.entries.length?1:0;list.sort((x,y)=>r(x)-r(y)||byName(x,y))}
   list=list.filter(l=>!l.inactive).concat(list.filter(l=>l.inactive)); // inactive customers always go to the end
   const waiting=qIds();
-  const cards=list.map(l=>{
+  /* Paid / Not paid / Inactive: a plain list, one tap on a row opens the customer's details */
+  const compact=['pc','pu','np','in'].includes(S.filter);
+  const rows=compact?list.map(l=>{
+    const paidTxt=l.entries.map(e=>inr(e.amount)+' '+(e.mode==='upi'?'UPI':'cash')).join(', ');
+    return`<div class="lrow ${l.inactive?'inact':''}" data-h="${l.loan_id}"><div style="flex:1;min-width:0"><p class="nm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.customer)}</p><p class="sub">${l.agent?esc(l.agent):'&nbsp;'}${paidTxt?' · paid '+paidTxt:''}</p></div><span class="chip" style="white-space:nowrap">Bal ${inr(l.balance)}</span><span class="lar">&rsaquo;</span></div>`}).join(''):'';
+  const cards=compact?'':list.map(l=>{
     const d=S.draft[l.loan_id]||{amt:'',mode:'cash'};
     const saved=l.entries.map(e=>`<span class="chip ${waiting.has(e.id)?'warn':'ok'}">${inr(e.amount)} ${e.mode==='upi'?'UPI':'cash'}${waiting.has(e.id)?' waiting':''}${S.user.role==='admin'&&!closed?` <a href="#" data-rev="${esc(e.id)}" style="color:inherit">undo</a>`:''}</span>`).join(' ');
     const bad=S.queue.filter(o=>o.failed&&o.type==='payment'&&o.loan_id===l.loan_id).map(o=>`<span class="chip bad">${inr(o.amount)} rejected</span>`).join(' ')
@@ -514,7 +531,7 @@ function collectView(closed){
     <div class="seg" style="flex:1"><button data-m="${l.loan_id}:cash" class="${d.mode==='cash'?'on':''}">Cash</button><button data-m="${l.loan_id}:upi" class="${d.mode==='upi'?'on':''}">UPI</button></div>
     <button class="pri" data-s="${l.loan_id}">Save</button></div>`}</div>`}).join('');
   const sum=list.reduce((t,l)=>t+l.paid_week,0);
-  return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+(cards||'<div class="empty">No loans match.</div>');
+  return rt+`<p class="sub" style="margin:0 2px 8px">${list.length} of ${total} loans · collected ${inr(sum)}</p>`+((compact?rows:cards)||'<div class="empty">No loans match.</div>');
 }
 /* Scroll hints: a raised, softly pulsing arrow at the edge of every sideways-scrolling row while there is more to see. */
 function scrollHints(){
@@ -666,9 +683,14 @@ function weekPicker(){
 function bindCollect(closed){
   $('#rt').onchange=e=>{S.route=e.target.value;render()};
   $('#q').oninput=e=>{S.q=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)};
+  const qx=$('#qx');if(qx)qx.onclick=()=>{S.q='';render();$('#q').focus()}; /* clear the search in one tap */
+  /* the route/search/filter card sticks just under the page header, so only the customer list scrolls */
+  const setHH=()=>{const h=document.querySelector('header');if(h)document.documentElement.style.setProperty('--hh',h.offsetHeight+'px')};
+  setHH();if(!window._hhr){window._hhr=1;window.addEventListener('resize',setHH)}
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=e=>{e.stopPropagation();editModal(b.dataset.edit,true)});
   $('#newloan').onclick=()=>newLoanModal();
+  const nl2=$('#newloan2');if(nl2)nl2.onclick=()=>newLoanModal();
   const sb=$('#sortbtn');if(sb)sb.onclick=sortMenu;
   const rb=$('#reordbtn');if(rb)rb.onclick=()=>{S.reord={route:S.route,ids:null};render();window.scrollTo(0,0)};
   document.querySelectorAll('[data-h]').forEach(d=>d.onclick=()=>openHistory(d.dataset.h));
@@ -723,7 +745,7 @@ function loanFields(p,idp,lite){
 }
 function bindLoanFields(idp,st,keep){
   const g=id=>Number(String($('#'+idp+id).value).replace(/[^\d.]/g,''))||0;
-  const touched={i:!!keep,c:!!keep}; /* keep = edit screen: the saved interest and charge stay, they are not recalculated from the loan amount */
+  const touched={i:false,c:false,w:false}; /* keep = edit screen: the saved values stay until the loan amount (or interest) is changed, then they are recalculated like on a new loan */
   const calc=()=>{
     const p=g('p'),i=g('i'),c=g('c'),w=g('w');let v=g('v');if(v>c)v=c;
     const pay=p+i;
@@ -733,14 +755,20 @@ function bindLoanFields(idp,st,keep){
   const auto=()=>{const p=g('p');
     if(!touched.i)$('#'+idp+'i').value=p?Math.round(p*st.loan_interest*100)/100:'';
     if(!touched.c)$('#'+idp+'c').value=p?Math.round(p*st.charge_pct*100)/100:''};
-  $('#'+idp+'p').oninput=()=>{auto();calc()};
-  $('#'+idp+'i').oninput=()=>{touched.i=true;calc()};
+  const wk=()=>{if(keep&&!touched.w){const w=Math.round((g('p')+g('i'))/st.loan_weeks*100)/100;$('#'+idp+'w').value=w||''}}; /* edit screen: the weekly amount follows the payable until it is typed by hand */
+  $('#'+idp+'p').oninput=()=>{auto();wk();calc()};
+  $('#'+idp+'i').oninput=()=>{touched.i=true;wk();calc()};
   $('#'+idp+'c').oninput=()=>{touched.c=true;calc()};
-  $('#'+idp+'w').oninput=calc;$('#'+idp+'v').oninput=calc;
-  auto();calc();
+  $('#'+idp+'w').oninput=()=>{touched.w=true;calc()};$('#'+idp+'v').oninput=calc;
+  if(!keep)auto();calc();
   const mode=id=>{const b=document.querySelector('#'+idp+id+' button.on');return b&&b.dataset.v==='upi'?'upi':'cash'};
   ['ma','mc'].forEach(id=>document.querySelectorAll('#'+idp+id+' button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#'+idp+id+' button').forEach(x=>x.classList.toggle('on',x===b))}));
   return()=>({principal:g('p'),interest:g('i'),charge:g('c'),weekly_amt:g('w'),waived:Math.min(g('v'),g('c')),adapu_mode:mode('ma'),charge_mode:mode('mc')});
+}
+/* A pulsing amber reminder on something the user must decide (waive off, close the old loan). It stops the first time it is touched. */
+function nudge(el,target,ev){
+  el.classList.add('nudge');
+  target.addEventListener(ev,()=>{el.classList.remove('nudge');const t=el.querySelector&&el.querySelector('.ndt');if(t)t.remove()},{once:true});
 }
 function newLoanModal(){
   const sn=S.snap,st=sn.settings;
@@ -757,6 +785,7 @@ function newLoanModal(){
   <div class="row" style="margin-top:12px"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
   document.body.appendChild(m);
   const read=bindLoanFields('n_',st);const readPh=bindPhones('n_');
+  nudge($('#n_v'),$('#n_v'),'focus');
   // Position in the route: the end, the top, or right after one customer of the route picked above
   let pos='end';
   const rid=()=>S.nlPick&&$('#n_r')?$('#n_r').value:S.route;
@@ -1155,12 +1184,14 @@ function cloneModal(){
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">New loan for ${esc(h.customer)}</h1>
   <p class="sub">Route ${esc(h.route)}${h.agent?' · Agent '+esc(h.agent):''} · the old loan stays open</p>
   ${loanFields(h.suggest_principal,'c_')}
-  ${canClose?`<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--tx)"><input type="checkbox" id="c_x" style="width:auto"> Also close the old loan (balance ${inr(h.balance)})</label>`:''}
+  ${canClose?`<label class="ndb" id="c_xl"><input type="checkbox" id="c_x" style="width:auto"> Also close the old loan (balance ${inr(h.balance)})<span class="ndt">Decide</span></label>`:''}
   <div class="err" id="c_e"></div>
   <div class="row" style="margin-top:12px"><button id="c_a" style="flex:1">Save and add another</button><button class="pri" id="c_s" style="flex:1">Save loan</button></div>
   <div style="margin-top:8px"><button id="c_n" style="width:100%">Cancel</button></div></div>`;
   document.body.appendChild(m);
   const read=bindLoanFields('c_',st);
+  nudge($('#c_v'),$('#c_v'),'focus');
+  if(canClose)nudge($('#c_xl'),$('#c_x'),'change');
   $('#c_n').onclick=()=>m.remove();
   const save=async again=>{
     const f=read();
@@ -1168,7 +1199,7 @@ function cloneModal(){
     const closeOld=canClose&&$('#c_x')&&$('#c_x').checked;
     const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',phones:h.phones||[],after_loan_id:h.loan_id,close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
     if(!ok){$('#c_e').textContent=S.toast;return}
-    if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';return}
+    if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';nudge($('#c_v'),$('#c_v'),'focus');return}
     m.remove();closeHistory();
   };
   $('#c_s').onclick=()=>save(false);$('#c_a').onclick=()=>save(true);
