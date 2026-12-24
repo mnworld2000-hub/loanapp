@@ -166,11 +166,17 @@ function snapshot_(db, week, user, did) {
   const after = db.settings.overdue_after_weeks;
   const routeOn = {};
   db.routes.forEach(function (r) { if (distOf_(r) === did && isOn_(r.active)) routeOn[r.route_id] = 1; });
+  // Customer order inside a route: numbered ones first by `sort`, then the unnumbered ones in Loans-tab order (the Excel order from the import).
+  const tabPos = {};
+  db.loans.forEach(function (l, i) { tabPos[l.loan_id] = i; });
   const loans = db.loans.filter(function (l) {
     if (!routeOn[l.route_id]) return false;
     if (!past) return l.status === 'open';
     if (l.start_date && l.start_date > week) return false;                 // not given yet in that week
     return l.status === 'open' || round2_(l.payable - (paidAll[l.loan_id] || 0)) > 0.009;   // closed later, but still owing then
+  }).sort(function (a, b) {
+    const sa = Number(a.sort) > 0 ? Number(a.sort) : Infinity, sb = Number(b.sort) > 0 ? Number(b.sort) : Infinity;
+    return sa === sb ? tabPos[a.loan_id] - tabPos[b.loan_id] : (sa < sb ? -1 : 1);
   }).map(function (l) {
     const bal = round2_(l.payable - (paidAll[l.loan_id] || 0));
     const el = weeksElapsed_(week || lastWeek, l.start_date);
@@ -351,12 +357,31 @@ function applyOp_(db, op, user, at) {
     if (loanOf(lid)) throw new Error('Duplicate loan');
     const loan = { loan_id: lid, route_id: op.route_id, customer: customer, agent: String(op.agent || '').trim(), start_date: op.week_date, weekly_amt: weekly, payable: payable, status: 'open', note: '', phone: cleanPhone_(Array.isArray(op.phones) ? op.phones[0] : op.phone), phone2: (Array.isArray(op.phones) ? op.phones.slice(1) : []).map(cleanPhone_).filter(Boolean).join(',') };
     const dis = { entry_id: id, loan_id: lid, week_date: op.week_date, adapu: principal, waived: waived, charge: charge, entered_by: user.user_id, entered_at: at, adapu_mode: op.adapu_mode === 'upi' ? 'upi' : 'cash', charge_mode: op.charge_mode === 'upi' ? 'upi' : 'cash' };
+    // Position in the route: right after another customer's loan (a clone: the old loan) or at the top. No position = the end of the route.
+    const afterId = String(op.after_loan_id || ''), atTop = op.place === 'first';
+    let nums = null;
+    if (afterId || atTop) {
+      const ord = db.loans.map(function (l, i) { return { l: l, i: i }; }).filter(function (o) { return o.l.route_id === op.route_id; })
+        .sort(function (a, b) {
+          const sa = Number(a.l.sort) > 0 ? Number(a.l.sort) : Infinity, sb = Number(b.l.sort) > 0 ? Number(b.l.sort) : Infinity;
+          return sa === sb ? a.i - b.i : (sa < sb ? -1 : 1);
+        }).map(function (o) { return o.l.loan_id; });
+      let at0 = 0;
+      if (!atTop) { at0 = ord.indexOf(afterId) + 1; if (!at0) throw new Error('Customer not on this route'); }
+      ord.splice(at0, 0, lid);
+      nums = {};
+      ord.forEach(function (x, i) { nums[x] = i + 1; });
+    }
     db.loans.push(loan);
     db.dis.push(dis);
     fx.push({ t: 'append', tab: 'Loans', row: loan }, { t: 'append', tab: 'LoanDisbursements', row: dis });
     if (closeId) {
       loanOf(closeId).status = 'closed';
       fx.push({ t: 'loanStatus', loan_id: closeId, status: 'closed' });
+    }
+    if (nums) {
+      Object.keys(nums).forEach(function (x) { loanOf(x).sort = nums[x]; });
+      fx.push({ t: 'loanSorts', nums: nums });
     }
 
   } else if (type === 'reverse') {
@@ -408,6 +433,28 @@ function applyOp_(db, op, user, at) {
     if (!Object.keys(vals).length) throw new Error('Nothing to change');
     Object.assign(l, vals);
     fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
+
+  } else if (type === 'loanOrder') {
+    // Admin or staff. Saves the customer order of one route: the listed loans become 1..n, the others of that route follow after them.
+    const rid = String(op.route_id || '');
+    if (!db.routes.some(function (r) { return r.route_id === rid; })) throw new Error('Unknown route');
+    const ids = (Array.isArray(op.order) ? op.order : String(op.order || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean);
+    const seenId = {};
+    ids.forEach(function (x) {
+      const l = loanOf(x);
+      if (!l || l.route_id !== rid) throw new Error('Customer not on this route');
+      if (seenId[x]) throw new Error('A customer is listed twice');
+      seenId[x] = 1;
+    });
+    if (!ids.length) throw new Error('Nothing to order');
+    const rest = db.loans.map(function (l, i) { return { l: l, i: i }; }).filter(function (o) { return o.l.route_id === rid && !seenId[o.l.loan_id]; })
+      .sort(function (a, b) {
+        const sa = Number(a.l.sort) > 0 ? Number(a.l.sort) : Infinity, sb = Number(b.l.sort) > 0 ? Number(b.l.sort) : Infinity;
+        return sa === sb ? a.i - b.i : (sa < sb ? -1 : 1);
+      }).map(function (o) { return o.l.loan_id; });
+    const nums = {};
+    ids.concat(rest).forEach(function (x, i) { nums[x] = i + 1; loanOf(x).sort = i + 1; });
+    fx.push({ t: 'loanSorts', nums: nums });
 
   } else if (type === 'loanInactive') {
     // Marked by hand, by admin or staff. Only the flag changes: loan, balance, payments and the cash book stay as they are.

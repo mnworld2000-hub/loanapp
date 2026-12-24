@@ -85,6 +85,15 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .hbar button.on.bl{background:#E6F1FB;color:#0C447C}
 .wkp{background:none;border:0;padding:0;font:inherit;color:#185FA5;text-decoration:underline;cursor:pointer;min-width:0}
 .sortb{width:42px;border:1.5px solid #185FA5;background:#E6F1FB;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+.reob{border:1.5px solid #d4a017;background:#FFF3CD;color:#7a5a00;font-weight:600;border-radius:8px;padding:0 10px;flex:none;font-size:13px;white-space:nowrap}
+.ro{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;margin-bottom:6px;border:1px solid var(--bd);border-radius:12px;background:var(--card);transition:transform .12s}
+.ro.off{opacity:.55}
+.ron{width:28px;height:28px;border-radius:14px;background:#E6F1FB;color:#185FA5;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+.rob{width:38px;height:38px;padding:0;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--pri);border-radius:8px;flex:none}
+.rob:disabled{opacity:.4}
+.rogr{background:#E6F1FB;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+.ro.dragging{position:relative;z-index:4;transition:none;border-color:var(--pri);box-shadow:0 6px 14px rgba(0,0,0,.28)}
+.roact{position:sticky;bottom:72px;z-index:3;display:flex;gap:8px;background:var(--bg);padding:8px 0}
 .fpw{position:relative;margin-top:8px}
 .fps{display:flex;gap:8px;overflow-x:auto;white-space:nowrap;padding-right:30px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.fps::-webkit-scrollbar{display:none}
 .fp{flex:none;border-radius:16px;padding:7px 14px;font-size:13px;border:1.5px solid var(--bd);background:var(--card)}
@@ -212,7 +221,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=30"></script>
+<script src="shared.js?v=33"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -354,7 +363,7 @@ const qIds=()=>new Set(S.queue.filter(o=>!o.failed).map(o=>o.entry_id));
 
 /* ============ views ============ */
 /* ---- Back button: step back through screens instead of leaving the app ---- */
-const navKey=()=>JSON.stringify({o:S.home?(S.hs||'home'):null,d:S.home?null:S.dist,t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null});
+const navKey=()=>JSON.stringify({o:S.home?(S.hs||'home'):null,d:S.home?null:S.dist,t:S.tab,h:S.hist?S.hist.loan_id:null,r:S.tab==='cash'?(S.cbRoute||'all'):null,u:S.tab==='more'?(S.sub||null):null,x:S.reord?1:0});
 /* Remember where the user is, so a refresh or reopening the app lands on the same screen (kept on this phone). */
 let placeLast='';
 function savePlace(){
@@ -368,7 +377,7 @@ function restorePlace(pl){
   const TABS_OK=['collect','cash','updated','queue','more'];
   if(!pl||!S.user||pl.u!==S.user.user_id||!S.db){S.home=true;return}
   if(pl.dist)S.dist=pl.dist;
-  S.sel=pl.sel||null;S.dwk=pl.dwk||{};S.filter=pl.filter||'all';S.sort=pl.sort||null;S.upF=pl.upF||null;S.cbRoute=pl.cbRoute||null;S.route=pl.route||null;
+  S.sel=pl.sel||null;S.dwk=pl.dwk||{};S.filter=pl.filter||'all';S.sort=null;S.upF=pl.upF||null;S.cbRoute=pl.cbRoute||null;S.route=pl.route||null;
   S.weekSel=pl.weekSel||null;
   rebuild();
   if(S.weekSel&&!S.snap.weeks.some(w=>w.week_date===S.weekSel)){S.weekSel=null;rebuild()}
@@ -390,10 +399,10 @@ function navSync(){
 window.addEventListener('popstate',e=>{
   const st=e.state;
   if(!st||!st.k){ // reached the very first entry: stay on the Collect screen
-    S.hist=null;S.sub=null;S.tab='collect';S.home=true;S.hs=null;navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
+    S.hist=null;S.sub=null;S.reord=null;S.tab='collect';S.home=true;S.hs=null;navLast=navKey();try{history.replaceState({k:navLast,b:1},'')}catch(x){}render();return}
   let o;try{o=JSON.parse(st.k)}catch(x){return}
-  if(o.o){S.home=true;S.hs=o.o==='home'?null:o.o;S.hist=null;navLast=st.k;render();return}
-  S.home=false;S.hs=null;
+  if(o.o){S.home=true;S.hs=o.o==='home'?null:o.o;S.hist=null;S.reord=null;navLast=st.k;render();return}
+  S.home=false;S.hs=null;if(!o.x)S.reord=null;
   if(o.d&&o.d!==S.dist)switchDist(o.d,true);
   S.tab=o.t||'collect';S.sub=o.u||null;S.hist=o.h?{loan_id:o.h,scroll:0}:null;if(o.r)S.cbRoute=o.r;
   navLast=st.k;render();
@@ -410,6 +419,7 @@ function render(){
   const closed=wk&&wk.status==='closed';
   const pend=S.queue.filter(o=>!o.failed).length, fail=S.queue.filter(o=>o.failed).length;
   if(S.home){a.innerHTML=dashboardView()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindDashboard();scrollHints();return}
+  if(S.reord&&S.tab==='collect'&&!S.hist){a.innerHTML=reorderPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindReorder();return}
   if(S.tab==='queue'){a.innerHTML=queuePage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindQueue();return}
   if(S.tab==='more'&&S.sub==='order'&&!S.hist){a.innerHTML=orderPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindOrder();return}
   if(S.tab==='more'&&S.sub==='start'&&!S.hist){a.innerHTML=startWeekPage()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');bindStartWeek();return}
@@ -464,11 +474,11 @@ function collectView(closed){
   const paidC=l=>!l.inactive&&l.entries.some(e=>e.mode!=='upi'),paidU=l=>!l.inactive&&l.entries.some(e=>e.mode==='upi');
   const FIL=[['all','All',inRoute.length,''],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
   const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
-  const SORTS=[['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first'],['route','Route order (as in Excel)']];
-  const sortKey=S.sort||'name';
+  const SORTS=[['route','Route order (as in Excel)'],['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first']];
+  const sortKey=S.sort||'route';
   const rt=`<div class="card"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
-  <div class="row" style="margin-top:8px;align-items:stretch"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1"><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button></div>
+  <div class="row" style="margin-top:8px;align-items:stretch"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1"><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button><button type="button" id="reordbtn" class="reob">&equiv; Reorder</button></div>
   <div class="fpw"><div class="fps">${fpills}</div></div>
   <p class="sub" style="margin:6px 0 0;color:#185FA5">Sorted by: ${esc((SORTS.find(x=>x[0]===sortKey)||SORTS[0])[1])}</p></div>`;
   let list=inRoute.slice();
@@ -481,7 +491,8 @@ function collectView(closed){
   if(S.filter==='np')list=list.filter(l=>!l.inactive&&!l.entries.length);
   if(S.filter==='in')list=list.filter(l=>l.inactive);
   const byName=(x,y)=>String(x.customer).localeCompare(String(y.customer),'en',{sensitivity:'base'});
-  if(sortKey==='name')list.sort(byName);
+  if(sortKey==='route'){/* the list already comes in the saved customer order (Excel order unless changed on the Reorder page) */}
+  else if(sortKey==='name')list.sort(byName);
   else if(sortKey==='bal')list.sort((x,y)=>y.balance-x.balance||byName(x,y));
   else if(sortKey==='wk')list.sort((x,y)=>y.weekly_amt-x.weekly_amt||byName(x,y));
   else if(sortKey==='np'){const r=l=>l.inactive?2:l.entries.length?1:0;list.sort((x,y)=>r(x)-r(y)||byName(x,y))}
@@ -568,10 +579,72 @@ function bindUpdated(){
   document.querySelectorAll('[data-uf]').forEach(b=>b.onclick=()=>{S.upF=b.dataset.uf;render()});
   document.querySelectorAll('[data-uh]').forEach(r=>r.onclick=()=>openHistory(r.dataset.uh));
 }
+/* ---- Customer order page (Reorder button on Collect). Drag the grip to move a customer, or tap "to top". Admin and staff.
+   Nothing is saved until Save order, which sends ONE loanOrder op for the route. Inactive customers stay last and are not moved. ---- */
+function reorderPage(){
+  const sn=S.snap,R=S.reord,rt=sn.routes.find(r=>r.route_id===R.route);
+  const all=sn.loans.filter(l=>l.route_id===R.route),act=all.filter(l=>!l.inactive),ina=all.filter(l=>l.inactive);
+  const cur=act.map(l=>l.loan_id);
+  if(!R.ids||R.ids.length!==cur.length||cur.some(id=>R.ids.indexOf(id)<0))R.ids=cur.slice();
+  const by={};all.forEach(l=>by[l.loan_id]=l);
+  const changed=R.ids.join()!==cur.join();
+  const btns=(id,i,off)=>`<div style="display:flex;gap:6px;flex:none"><button type="button" class="rob" ${off||!i?'disabled':`data-top="${esc(id)}"`} aria-label="Move to top">${ic('top','var(--pri)',18)}</button><button type="button" class="rob rogr" ${off?'disabled':`data-grip="${esc(id)}"`} aria-label="Drag to move">${ic('grip','var(--pri)',18)}</button></div>`;
+  const line=(l,n)=>`<div style="display:flex;align-items:center;gap:10px;min-width:0"><span class="ron">${n}</span><div style="min-width:0"><b>${esc(l.customer)}</b><p class="sub" style="margin:0">${esc(l.agent||'')}${l.agent?' · ':''}weekly ${inr(l.weekly_amt)}</p></div></div>`;
+  const rows=R.ids.map((id,i)=>`<div class="ro" data-id="${esc(id)}">${line(by[id],i+1)}${btns(id,i,false)}</div>`).join('');
+  const offRows=ina.map((l,j)=>`<div class="ro off">${line(l,act.length+j+1)}${btns(l.loan_id,0,true)}</div>`).join('');
+  const tile=`<span style="width:42px;height:42px;border-radius:13px;background:#E6F1FB;display:flex;align-items:center;justify-content:center;flex:none">${ic('sort','#185FA5',26)}</span>`;
+  const head=`<header><div class="row"><div style="display:flex;align-items:center;gap:10px;min-width:0">${tile}<div><h1>Customer order</h1><p class="sub">${esc(rt?rt.name:'')} · ${all.length} customers · ${esc(S.user.name)}${S.online?'':' · Offline'}</p></div></div></div></header>`;
+  const home=`<nav class="hbar" style="grid-template-columns:minmax(0,1fr)"><button class="on" id="rohome" style="flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px;border:1.5px solid #0F6E56">${ic('home','#085041',22)}Home</button></nav>`;
+  return head+`<main><p class="sub" style="margin:4px 0 10px">Press the grip and drag a customer up or down. Same order as the Excel until you change it. Nothing is saved until you tap Save order.</p>
+  <div id="ro_list">${rows||'<p class="sub" style="text-align:center;padding:16px">No active customers on this route.</p>'}</div>${offRows}
+  <div class="roact"><button id="ro_x" style="flex:1;padding:12px">Cancel</button><button class="pri" id="ro_s" style="flex:1;padding:12px" ${changed?'':'disabled'}>Save order</button></div></main>`+home;
+}
+function bindReorder(){
+  const R=S.reord;
+  const h=$('#rohome');if(h)h.onclick=goHome;
+  const x=$('#ro_x');if(x)x.onclick=()=>{S.reord=null;render();window.scrollTo(0,0)};
+  const sv=$('#ro_s');if(sv)sv.onclick=async()=>{
+    if(await tryOp({type:'loanOrder',route_id:R.route,order:R.ids.slice()},'Customer order saved')){S.reord=null;render();window.scrollTo(0,0)}};
+  document.querySelectorAll('[data-top]').forEach(b=>b.onclick=()=>{const id=b.dataset.top;R.ids=[id].concat(R.ids.filter(v=>v!==id));render();window.scrollTo(0,0)});
+  document.querySelectorAll('[data-grip]').forEach(g=>{
+    g.oncontextmenu=e=>e.preventDefault();
+    g.onpointerdown=e=>{
+      e.preventDefault();
+      const list=$('#ro_list'),rows=[...list.children],row=g.closest('.ro'),i0=rows.indexOf(row);
+      const rects=rows.map(r=>{const b=r.getBoundingClientRect();return{top:b.top+window.scrollY,h:b.height}});
+      const step=rects[i0].h+6;
+      let y=e.clientY,idx=i0;const startY=e.clientY+window.scrollY;
+      row.classList.add('dragging');
+      try{g.setPointerCapture(e.pointerId)}catch(x){}
+      const apply=()=>{
+        const py=y+window.scrollY;let n=0;
+        rects.forEach((r,k)=>{if(k!==i0&&r.top+r.h/2<py)n++});
+        idx=n;
+        rows.forEach((r,k)=>{
+          if(k===i0){r.style.transform=`translateY(${py-startY}px)`;return}
+          const s=(i0<idx&&k>i0&&k<=idx)?-step:(i0>idx&&k>=idx&&k<i0)?step:0;
+          r.style.transform=s?`translateY(${s}px)`:'';
+        });
+      };
+      const onMove=ev=>{y=ev.clientY;apply()};
+      const timer=setInterval(()=>{ // scroll the page while the finger is near the top or bottom edge
+        if(y<110)window.scrollBy(0,-14);else if(y>window.innerHeight-150)window.scrollBy(0,14);
+        apply();
+      },30);
+      const end=()=>{
+        clearInterval(timer);
+        window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);
+        const id=row.dataset.id,rest=R.ids.filter(v=>v!==id);rest.splice(idx,0,id);R.ids=rest;render();
+      };
+      window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+    };
+  });
+}
+
 /* sort menu and week picker (Collect and Cash book screens) */
 function sortMenu(){
-  const SORTS=[['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first'],['route','Route order (as in Excel)']];
-  const cur=S.sort||'name';
+  const SORTS=[['route','Route order (as in Excel)'],['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first']];
+  const cur=S.sort||'route';
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">Sort customers</h1>${SORTS.map(o=>`<button data-so="${o[0]}" style="width:100%;margin-top:8px;text-align:left;display:flex;justify-content:space-between;padding:12px;${cur===o[0]?'background:#E6F1FB;border-color:#185FA5;color:#0C447C;font-weight:600':''}"><span>${o[1]}</span><span>${cur===o[0]?'&#10003;':''}</span></button>`).join('')}<button id="so_x" style="width:100%;margin-top:12px">Cancel</button></div>`;
   document.body.appendChild(m);
@@ -597,6 +670,7 @@ function bindCollect(closed){
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=e=>{e.stopPropagation();editModal(b.dataset.edit,true)});
   $('#newloan').onclick=()=>newLoanModal();
   const sb=$('#sortbtn');if(sb)sb.onclick=sortMenu;
+  const rb=$('#reordbtn');if(rb)rb.onclick=()=>{S.reord={route:S.route,ids:null};render();window.scrollTo(0,0)};
   document.querySelectorAll('[data-h]').forEach(d=>d.onclick=()=>openHistory(d.dataset.h));
   document.querySelectorAll('[data-a]').forEach(i=>i.oninput=()=>{(S.draft[i.dataset.a]=S.draft[i.dataset.a]||{mode:'cash'}).amt=i.value});
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const[id,m]=b.dataset.m.split(':');(S.draft[id]=S.draft[id]||{amt:''}).mode=m;render()});
@@ -673,18 +747,31 @@ function newLoanModal(){
   ${S.nlPick?`<label>Route</label><select id="n_r">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`:''}
   <label>Customer name</label><input id="n_name"><label>Agent</label><input id="n_a">
   ${phoneFields('n_',[])}
+  <label>Position in route</label>
+  <div class="seg" id="n_ps"><button type="button" data-v="end" class="on">At the end</button><button type="button" data-v="first">At the top</button><button type="button" data-v="after">After...</button></div>
+  <select id="n_pa" style="display:none;margin-top:8px"></select>
   ${loanFields('','n_')}
   <div class="err" id="n_e"></div>
   <div class="row" style="margin-top:12px"><button id="n_x" style="flex:1">Cancel</button><button class="pri" id="n_s" style="flex:1">Save loan</button></div></div>`;
   document.body.appendChild(m);
   const read=bindLoanFields('n_',st);const readPh=bindPhones('n_');
+  // Position in the route: the end, the top, or right after one customer of the route picked above
+  let pos='end';
+  const rid=()=>S.nlPick&&$('#n_r')?$('#n_r').value:S.route;
+  const posList=()=>sn.loans.filter(l=>l.route_id===rid()&&!l.inactive);
+  const fillPos=()=>{$('#n_pa').innerHTML=posList().map((x,i)=>`<option value="${esc(x.loan_id)}">${i+1}. ${esc(x.customer)}${x.agent?' ('+esc(x.agent)+')':''}</option>`).join('');if(pos==='after'&&!posList().length)setPos('end')};
+  const setPos=v=>{pos=v;document.querySelectorAll('#n_ps button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#n_pa').style.display=v==='after'?'':'none'};
+  document.querySelectorAll('#n_ps button').forEach(b=>b.onclick=()=>{if(b.dataset.v==='after'&&!posList().length){$('#n_e').textContent='No customers on this route yet';return}$('#n_e').textContent='';setPos(b.dataset.v)});
+  if(S.nlPick&&$('#n_r'))$('#n_r').onchange=fillPos;
+  fillPos();
   $('#n_x').onclick=()=>{S.nlPick=false;m.remove()};
   $('#n_s').onclick=async()=>{
     if(S.nlPick&&$('#n_r'))S.route=$('#n_r').value;
     const c=$('#n_name').value.trim(),f=read();
     if(!c){$('#n_e').textContent='Enter the customer name';return}
     if(!(f.principal>0)){$('#n_e').textContent='Enter the loan amount';return}
-    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),phones:readPh()},f),'Loan saved')){S.nlPick=false;m.remove()}
+    const where=pos==='first'?{place:'first'}:pos==='after'?{after_loan_id:$('#n_pa').value}:{};
+    if(await tryOp(Object.assign({type:'loan',route_id:S.route,customer:c,agent:$('#n_a').value.trim(),phones:readPh()},where,f),'Loan saved')){S.nlPick=false;m.remove()}
     else $('#n_e').textContent=S.toast;
   };
 }
@@ -860,6 +947,7 @@ function opLabel(o){
     case 'loanEdit':return['Edit details · '+(o.customer||nm(o.loan_id)),''];
     case 'loanInactive':return[(o.inactive?'Mark inactive':'Mark active')+' · '+nm(o.loan_id),''];
     case 'routeOrder':return['Route order',(o.order||[]).map(id=>((S.db&&S.db.routes.find(r=>r.route_id===id)||{}).name||id)).join(' > ')];
+    case 'loanOrder':return['Customer order · '+((S.db&&S.db.routes.find(r=>r.route_id===o.route_id)||{}).name||o.route_id),(o.order||[]).length+' customers'];
     case 'weekStart':return['Start week '+fmtDate(o.week_date),''];
     case 'weekSave':return['Save week figures · '+fmtDate(o.week_date),''];
     case 'weekClose':return['Close week '+fmtDate(o.week_date),''];
@@ -1076,7 +1164,7 @@ function cloneModal(){
     const f=read();
     if(!(f.principal>0)){$('#c_e').textContent='Enter the loan amount';return}
     const closeOld=canClose&&$('#c_x')&&$('#c_x').checked;
-    const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',phones:h.phones||[],close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
+    const ok=await tryOp(Object.assign({type:'loan',route_id:h.route_id,customer:h.customer,agent:h.agent||'',phones:h.phones||[],after_loan_id:h.loan_id,close_loan_id:closeOld?h.loan_id:''},f),'Loan saved');
     if(!ok){$('#c_e').textContent=S.toast;return}
     if(again&&!closeOld){$('#c_w').value='';$('#c_v').value='';$('#c_e').textContent='';return}
     m.remove();closeHistory();
@@ -1378,6 +1466,8 @@ const ICONS={
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
  sort:'<path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/>',
+ top:'<path d="M5 4h14M12 20V8M6 14l6-6 6 6"/>',
+ grip:'<circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/>',
  gear:'<path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9c.6.5 1.3.9 2 1.2L10 21h4l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>'
@@ -1403,7 +1493,7 @@ function viewWeek(id){
 }
 const DAYN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function enterDist(id,tab){switchDist(id,true);const pw=pickedWeek(id);if(pw&&pw!==S.weekSel){S.weekSel=pw;rebuild()}S.home=false;S.hs=null;S.tab=tab||'collect';S.sub=null;render();window.scrollTo(0,0)}
-function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;render();window.scrollTo(0,0)}
+function goHome(){S.home=true;S.hs=null;S.hist=null;S.sub=null;S.reord=null;render();window.scrollTo(0,0)}
 /* the district shown on the dashboard: always one (the first by default). Districts are never combined. */
 function selId(){
   const ds=S.dash||[];
