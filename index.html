@@ -486,8 +486,11 @@ function collectView(closed){
   if(!S.route||!sn.routes.some(r=>r.route_id===S.route))S.route=sn.routes[0].route_id;
   const inRoute=sn.loans.filter(l=>l.route_id===S.route);
   const paidC=l=>!l.inactive&&l.entries.some(e=>e.mode!=='upi'),paidU=l=>!l.inactive&&l.entries.some(e=>e.mode==='upi');
-  const FIL=[['all','All',inRoute.length,''],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
-  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`+(f[0]==='all'?'<button type="button" id="newloan2" class="fp nl">+ New loan</button>':'')).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
+  /* New loan = loans given in the app during the week being viewed (rows loaded from Excel are not counted, same as the Updated screen) */
+  const newIds=new Set(((S.db&&S.db.dis)||[]).filter(x=>x.week_date===sn.week_date&&String(x.entry_id).indexOf('IMP-')!==0).map(x=>x.loan_id));
+  const isNew=l=>newIds.has(l.loan_id);
+  const FIL=[['all','All',inRoute.length,''],['nw','New loan',inRoute.filter(isNew).length,'nl'],['pc','Paid - Cash',inRoute.filter(paidC).length,'pc'],['pu','Paid - UPI',inRoute.filter(paidU).length,'pu'],['np','Not paid',inRoute.filter(l=>!l.inactive&&!l.entries.length).length,'np'],['in','Inactive',inRoute.filter(l=>l.inactive).length,'in']];
+  const fpills=FIL.map(f=>`<button data-f="${f[0]}" class="fp ${f[3]} ${S.filter===f[0]?'on':''}">${f[1]} (${f[2]})</button>`).join('')+(S.filter==='od'?`<button data-f="all" class="fp on od">Overdue &times;</button>`:'');
   const SORTS=[['route','Route order (as in Excel)'],['name','Name A to Z'],['bal','Balance, highest first'],['wk','Weekly amount, highest first'],['np','Not paid first']];
   const sortKey=S.sort||'route';
   const rt=`<div class="card stk"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
