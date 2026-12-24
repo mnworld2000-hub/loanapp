@@ -221,7 +221,7 @@ table.m tr.sm td{color:var(--mut);font-size:11px}
 <body>
 <div id="app"></div>
 <script src="config.js"></script>
-<script src="shared.js?v=33"></script>
+<script src="shared.js?v=34"></script>
 <script>
 
 /* ============ tiny helpers ============ */
@@ -703,25 +703,27 @@ function doubleModal(loanId){
     if(!confirm('Undo this payment?'))return;
     m.remove();await tryOp({type:'reverse',target_entry_id:b.dataset.u},'Payment undone')});
 }
-function loanFields(p,idp){
+function loanFields(p,idp,lite){
+  /* lite = a loan from the Excel import: only the loan amount, interest and weekly are kept, so charge, waive off and Cash/UPI are hidden */
+  const hd=lite?' style="display:none"':'';
   return`<label>Loan amount (Adapu)</label><input id="${idp}p" inputmode="numeric" value="${p||''}">
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
   <div><label>Interest</label><input id="${idp}i" inputmode="numeric"></div>
-  <div><label>Writing charge</label><input id="${idp}c" inputmode="numeric"></div>
+  <div${hd}><label>Writing charge</label><input id="${idp}c" inputmode="numeric"></div>
   <div><label>Weekly amount</label><input id="${idp}w" inputmode="numeric" placeholder="auto"></div>
-  <div><label>Waive off</label><input id="${idp}v" inputmode="numeric" placeholder="0"></div></div>
-  <label>Loan given by</label><div class="seg" id="${idp}ma"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div>
-  <label>Writing charge received by</label><div class="seg" id="${idp}mc"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div>
+  <div${hd}><label>Waive off</label><input id="${idp}v" inputmode="numeric" placeholder="0"></div></div>
+  <div${hd}><label>Loan given by</label><div class="seg" id="${idp}ma"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div>
+  <label>Writing charge received by</label><div class="seg" id="${idp}mc"><button data-v="cash" class="on">Cash</button><button data-v="upi">UPI</button></div></div>
   <div class="card" style="margin:12px 0 0;padding:10px;background:var(--bg)">
   <div class="kv"><span>Payable (loan + interest)</span><span id="${idp}s1"></span></div>
   <div class="kv"><span>Weekly amount</span><span id="${idp}s2"></span></div>
-  <div class="kv"><span>Writing charge</span><span id="${idp}s3"></span></div>
-  <div class="kv"><span>Waived off</span><span id="${idp}s4"></span></div>
-  <div class="kv t"><span>Charge collected</span><span id="${idp}s5"></span></div></div>`;
+  <div class="kv"${hd}><span>Writing charge</span><span id="${idp}s3"></span></div>
+  <div class="kv"${hd}><span>Waived off</span><span id="${idp}s4"></span></div>
+  <div class="kv t"${hd}><span>Charge collected</span><span id="${idp}s5"></span></div></div>`;
 }
-function bindLoanFields(idp,st){
+function bindLoanFields(idp,st,keep){
   const g=id=>Number(String($('#'+idp+id).value).replace(/[^\d.]/g,''))||0;
-  const touched={i:false,c:false};
+  const touched={i:!!keep,c:!!keep}; /* keep = edit screen: the saved interest and charge stay, they are not recalculated from the loan amount */
   const calc=()=>{
     const p=g('p'),i=g('i'),c=g('c'),w=g('w');let v=g('v');if(v>c)v=c;
     const pay=p+i;
@@ -1192,17 +1194,36 @@ function bindPhones(idp){
 }
 function editModal(id,focusPhone){
   const h=loanHistory_(S.db,id||S.hist.loan_id),sn=S.snap;
+  /* Admin also sees the money values the loan was entered with. A loan from the Excel import has no stored row (h.stored is null): it gets only loan amount, interest and weekly. */
+  const adm=S.user.role==='admin',st=h.stored;
+  const routeSel=`<select id="e_r">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===h.route_id?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`;
+  const P0=st?st.adapu:h.suggest_principal,I0=Math.round((h.payable-P0)*100)/100;
   const m=document.createElement('div');m.className='modal';
   m.innerHTML=`<div class="sheet"><h1 style="font-size:17px">Edit loan details</h1>
   <label>Customer name</label><input id="e_name" value="${esc(h.customer)}">
   <label>Agent</label><input id="e_a" value="${esc(h.agent||'')}">
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Weekly amount</label><input id="e_w" inputmode="numeric" value="${h.weekly_amt}"></div>
-  <div><label>Route</label><select id="e_r">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===h.route_id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div></div>
+  ${adm?`<label>Route</label>${routeSel}
+  <p class="sub" style="margin:14px 0 0;font-weight:700;text-transform:uppercase">Loan (as entered at the start)</p>${loanFields('','e_',!st)}
+  <div class="kv" style="margin-top:8px"><span>Paid so far</span><span>${inr(h.paid)}</span></div>
+  <div class="kv"><span>Balance now</span><span id="e_bal"></span></div>
+  ${st?`<p class="sub" style="margin-top:10px;background:#fff6e0;border:1px solid #f0d58a;border-radius:8px;padding:8px 10px">Saving amounts also changes the cash book of week ${fmtDate(st.week_date)}, the week the loan was given. A closed week cannot be changed.</p>`:''}`
+  :`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Weekly amount</label><input id="e_w" inputmode="numeric" value="${h.weekly_amt}"></div>
+  <div><label>Route</label>${routeSel}</div></div>`}
   ${phoneFields('e_',h.phones)}
-  <p class="sub" style="margin-top:10px">Loan amount, payable and payments are not editable here. Admin can undo a payment from the history.</p>
+  <p class="sub" style="margin-top:10px">${adm?'Payments are not editable here. Admin can undo a payment from the history.':'Loan amount, payable and payments are not editable here. Admin can undo a payment from the history.'}</p>
   <div class="err" id="e_e"></div>
   <div class="row" style="margin-top:12px"><button id="e_x" style="flex:1">Cancel</button><button class="pri" id="e_s" style="flex:1">Save changes</button></div></div>`;
   document.body.appendChild(m);
+  let readF=null;
+  if(adm){
+    const set=(k,v)=>{$('#e_'+k).value=v};
+    set('p',P0);set('i',I0);set('w',h.weekly_amt);
+    if(st){set('c',st.charge);set('v',st.waived||'');
+      [['ma',st.adapu_mode],['mc',st.charge_mode]].forEach(([b,v])=>document.querySelectorAll('#e_'+b+' button').forEach(x=>x.classList.toggle('on',x.dataset.v===v)))}
+    readF=bindLoanFields('e_',sn.settings,true);
+    const bal=()=>{const f=readF();$('#e_bal').textContent=inr(f.principal+f.interest-h.paid)};
+    ['p','i'].forEach(k=>$('#e_'+k).addEventListener('input',bal));bal();
+  }
   const readPh=bindPhones('e_');
   if(focusPhone){const p=$('#e_ph0');if(p)setTimeout(()=>{try{p.focus()}catch(e){}},50)}
   $('#e_x').onclick=()=>m.remove();
@@ -1218,6 +1239,17 @@ function editModal(id,focusPhone){
     if(w!==Number(h.weekly_amt))op.weekly_amt=w;
     if(route!==h.route_id)op.route_id=route;
     if(JSON.stringify(ph)!==JSON.stringify((h.phones||[]).map(telNum).filter(Boolean)))op.phones=ph;
+    if(adm){ /* the money values: only what differs from what is saved */
+      const f=readF();
+      if(!(f.principal>0)){$('#e_e').textContent='Enter the loan amount';return}
+      if(f.principal!==P0||f.interest!==I0){op.principal=f.principal;op.interest=f.interest}
+      if(st){
+        if(f.charge!==st.charge)op.charge=f.charge;
+        if(f.waived!==(Number(st.waived)||0))op.waived=f.waived;
+        if(f.adapu_mode!==st.adapu_mode)op.adapu_mode=f.adapu_mode;
+        if(f.charge_mode!==st.charge_mode)op.charge_mode=f.charge_mode;
+      }
+    }
     if(Object.keys(op).length<3){m.remove();toast('No changes to save');return}
     if(await tryOp(op,'Details saved'))m.remove();
     else $('#e_e').textContent=S.toast;

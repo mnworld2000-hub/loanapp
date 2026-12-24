@@ -230,6 +230,7 @@ function loanHistory_(db, loanId) {
   const reversed = {};
   pays.forEach(function (p) { if (p.reverses_entry_id) reversed[p.reverses_entry_id] = 1; });
   const dis = db.dis.filter(function (x) { return x.loan_id === loanId; });
+  const own = dis.filter(function (x) { return String(x.entry_id).indexOf('IMP-') !== 0; })[0]; // the row saved when the loan was entered in the app (Excel-imported loans have none)
   const dweeks = weeksOf_(db, routeDist_(db, l.route_id) || 'D1');
   const lastWeek = dweeks.length ? dweeks[dweeks.length - 1].week_date : '';
   const weekStatus = {};
@@ -261,6 +262,7 @@ function loanHistory_(db, loanId) {
     inactive: isInactive_(l), inactive_by: l.inactive_by || '', inactive_at: l.inactive_at || '',
     elapsed: weeksElapsed_(lastWeek, l.start_date),
     given: dis.map(function (x) { return { week_date: x.week_date, adapu: x.adapu, waived: x.waived, charge: round2_(chargeOf_(x, db.settings.charge_pct)) }; }),
+    stored: own ? { week_date: own.week_date, adapu: own.adapu, waived: own.waived || 0, charge: round2_(chargeOf_(own, db.settings.charge_pct)), adapu_mode: own.adapu_mode === 'upi' ? 'upi' : 'cash', charge_mode: own.charge_mode === 'upi' ? 'upi' : 'cash' } : null,
     lines: lines
   };
 }
@@ -430,9 +432,45 @@ function applyOp_(db, op, user, at) {
       vals.phone = ph[0] || '';
       vals.phone2 = ph.slice(1).join(',');
     }
-    if (!Object.keys(vals).length) throw new Error('Nothing to change');
-    Object.assign(l, vals);
-    fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
+    // Money values as entered at the start (admin only). A loan entered in the app has its own disbursement row; an Excel-imported loan has only the payable.
+    let own = null, dvals = null;
+    if (['principal', 'interest', 'charge', 'waived', 'adapu_mode', 'charge_mode'].some(function (k) { return op[k] !== undefined; })) {
+      if (user.role !== 'admin') throw new Error('Only admin can change the loan amounts');
+      own = db.dis.filter(function (x) { return x.loan_id === l.loan_id && String(x.entry_id).indexOf('IMP-') !== 0; })[0] || null;
+      const nonNeg = function (v, what) { const n = Number(v); if (!(n >= 0) || n > 10000000) throw new Error('Bad ' + what); return round2_(n); };
+      if (op.principal !== undefined || op.interest !== undefined) {
+        if (!own && (op.principal === undefined || op.interest === undefined)) throw new Error('Send the loan amount and the interest together');
+        const P = op.principal !== undefined ? money(op.principal, 'loan amount') : own.adapu;
+        const I = op.interest !== undefined ? nonNeg(op.interest, 'interest') : round2_(l.payable - own.adapu);
+        const payable = round2_(P + I);
+        const paid = sum_(db.payments.filter(function (p) { return p.loan_id === l.loan_id; }), function (p) { return p.amount; });
+        if (payable < paid - 0.009) throw new Error('Loan plus interest cannot be less than the ' + paid + ' already paid');
+        vals.payable = payable;
+        if (own && op.principal !== undefined) (dvals = dvals || {}).adapu = round2_(P);
+      }
+      if (['charge', 'waived', 'adapu_mode', 'charge_mode'].some(function (k) { return op[k] !== undefined; })) {
+        if (!own) throw new Error('This loan came from Excel, so its writing charge is not stored');
+        const ch = op.charge !== undefined ? nonNeg(op.charge, 'writing charge') : round2_(chargeOf_(own, db.settings.charge_pct));
+        const wv = op.waived !== undefined ? nonNeg(op.waived, 'waive off') : Number(own.waived) || 0;
+        if (wv > ch) throw new Error('Waive off is more than the writing charge');
+        dvals = dvals || {};
+        if (op.charge !== undefined) dvals.charge = ch;
+        if (op.waived !== undefined) dvals.waived = wv;
+        if (op.adapu_mode !== undefined) dvals.adapu_mode = op.adapu_mode === 'upi' ? 'upi' : 'cash';
+        if (op.charge_mode !== undefined) dvals.charge_mode = op.charge_mode === 'upi' ? 'upi' : 'cash';
+      }
+      // These numbers sit in the cash book of the week the loan was given, so that week must still be open.
+      if (dvals && own) needOpenWeek_(db, own.week_date, routeDist_(db, l.route_id) || 'D1');
+    }
+    if (!Object.keys(vals).length && !dvals) throw new Error('Nothing to change');
+    if (Object.keys(vals).length) {
+      Object.assign(l, vals);
+      fx.push({ t: 'loanEdit', loan_id: l.loan_id, vals: vals });
+    }
+    if (dvals) {
+      Object.assign(own, dvals);
+      fx.push({ t: 'disEdit', entry_id: own.entry_id, vals: dvals });
+    }
 
   } else if (type === 'loanOrder') {
     // Admin or staff. Saves the customer order of one route: the listed loans become 1..n, the others of that route follow after them.
