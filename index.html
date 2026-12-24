@@ -103,6 +103,8 @@ button.redb{color:#A32D2D;border-color:#E24B4A;background:#FCEBEB}
 .fp.pc{border-color:#0F6E56;color:#085041}.fp.pu{border-color:#534AB7;color:#3C3489}.fp.np{border-color:#BA7517;color:#633806}.fp.in{border-color:#E24B4A;color:#A32D2D}.fp.od{border-color:#E24B4A;color:#A32D2D}
 .fp.on{background:#185FA5;border-color:#185FA5;color:#fff}.fp.pc.on{background:#0F6E56;border-color:#0F6E56}.fp.pu.on{background:#534AB7;border-color:#534AB7}.fp.np.on{background:#BA7517;border-color:#BA7517}.fp.in.on,.fp.od.on{background:#E24B4A;border-color:#E24B4A}
 .fp.nl{border-color:#3B6D11;color:#27500A;background:#EAF3DE;font-weight:600}
+.fp.nl.on{background:#3B6D11;border-color:#3B6D11;color:#fff}
+
 .lrow{display:flex;align-items:center;gap:8px;padding:11px 12px;margin-bottom:6px;background:var(--card);border:1px solid var(--bd);border-radius:12px;cursor:pointer}.lrow .nm{margin:0}.lrow.inact{border-color:var(--bad);background:var(--badbg)}.lar{font-size:24px;color:var(--mut);line-height:1;flex:none}
 .hbar.hb5{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.hbar.hb5::-webkit-scrollbar{display:none}
 .hbar.hb5 button{flex:none;width:calc((100% - 6px)/4.35);font-size:10.5px;padding:7px 0;min-width:0}
@@ -490,7 +492,7 @@ function collectView(closed){
   const sortKey=S.sort||'route';
   const rt=`<div class="card stk"><div class="row"><select id="rt" style="flex:1">${sn.routes.map(r=>`<option value="${r.route_id}" ${r.route_id===S.route?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
   <button id="newloan" class="sm">New loan</button></div>
-  <div class="row" style="margin-top:8px;align-items:stretch"><div class="qxw"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1">${S.q?'<button type="button" class="qx" id="qx" aria-label="Clear search">&times;</button>':''}</div><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button><button type="button" id="reordbtn" class="reob">&equiv; Reorder</button></div>
+  <div class="row" style="margin-top:8px;align-items:stretch"><div class="qxw"><input id="q" placeholder="Search customer or agent" value="${esc(S.q)}" style="flex:1">${S.q?'<button type="button" class="qx" id="qx" aria-label="Clear search">&times;</button>':''}</div><button type="button" id="sortbtn" class="sortb" aria-label="Sort">${ic('sort','#185FA5',20)}</button><button type="button" id="reordbtn" class="reob" aria-label="Reorder">&equiv;</button></div>
   <div class="fpw"><div class="fps">${fpills}</div></div>
   <p class="sub" style="margin:6px 0 0;color:#185FA5">Sorted by: ${esc((SORTS.find(x=>x[0]===sortKey)||SORTS[0])[1])}</p></div>`;
   let list=inRoute.slice();
@@ -498,6 +500,7 @@ function collectView(closed){
   const q=S.q.toLowerCase();
   if(q)list=list.filter(l=>(l.customer+' '+l.agent).toLowerCase().includes(q));
   if(S.filter==='od')list=list.filter(l=>l.overdue);
+  if(S.filter==='nw')list=list.filter(isNew);
   if(S.filter==='pc')list=list.filter(paidC);
   if(S.filter==='pu')list=list.filter(paidU);
   if(S.filter==='np')list=list.filter(l=>!l.inactive&&!l.entries.length);
@@ -511,7 +514,7 @@ function collectView(closed){
   list=list.filter(l=>!l.inactive).concat(list.filter(l=>l.inactive)); // inactive customers always go to the end
   const waiting=qIds();
   /* Paid / Not paid / Inactive: a plain list, one tap on a row opens the customer's details */
-  const compact=['pc','pu','np','in'].includes(S.filter);
+  const compact=['nw','pc','pu','np','in'].includes(S.filter);
   const rows=compact?list.map(l=>{
     const paidTxt=l.entries.map(e=>inr(e.amount)+' '+(e.mode==='upi'?'UPI':'cash')).join(', ');
     return`<div class="lrow ${l.inactive?'inact':''}" data-h="${l.loan_id}"><div style="flex:1;min-width:0"><p class="nm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.customer)}</p><p class="sub">${l.agent?esc(l.agent):'&nbsp;'}${paidTxt?' · paid '+paidTxt:''}</p></div><span class="chip" style="white-space:nowrap">Bal ${inr(l.balance)}</span><span class="lar">&rsaquo;</span></div>`}).join(''):'';
@@ -544,8 +547,12 @@ function scrollHints(){
     }
     const L=host.querySelector('.sg.l'),R=host.querySelector('.sg.r');
     const upd=()=>{const max=el.scrollWidth-el.clientWidth;L.classList.toggle('on',el.scrollLeft>4);R.classList.toggle('on',max>4&&el.scrollLeft<max-4)};
-    el.onscroll=upd;upd();setTimeout(upd,80);
-    // the screen you are on slides into view by itself
+    /* the menu rows (filter pills, bottom menu) stay exactly where the user scrolled them when the screen redraws after a tap */
+    const keep=el.classList.contains('fps')||el.id==='hb5',key=el.id==='hb5'?'hb5':'fps:'+S.tab;
+    window._sx=window._sx||{};
+    el.onscroll=()=>{if(keep)window._sx[key]=el.scrollLeft;upd()};upd();setTimeout(upd,80);
+    if(keep&&window._sx[key]!==undefined){el.scrollTo({left:window._sx[key],behavior:'instant'});upd();return}
+    // first time only: the screen you are on slides into view by itself
     const cur=el.querySelector('button.on');
     if(el.classList.contains('wkr')){const c=el.querySelector('.wk.on');if(c){el.scrollLeft=Math.max(0,c.offsetLeft-(el.clientWidth-c.offsetWidth)/2);upd()}}
     if(cur&&el.id==='hb5'){const x=cur.offsetLeft-(el.clientWidth-cur.offsetWidth)/2;el.scrollLeft=Math.max(0,x);upd()}
@@ -690,7 +697,6 @@ function bindCollect(closed){
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=e=>{e.stopPropagation();editModal(b.dataset.edit,true)});
   $('#newloan').onclick=()=>newLoanModal();
-  const nl2=$('#newloan2');if(nl2)nl2.onclick=()=>newLoanModal();
   const sb=$('#sortbtn');if(sb)sb.onclick=sortMenu;
   const rb=$('#reordbtn');if(rb)rb.onclick=()=>{S.reord={route:S.route,ids:null};render();window.scrollTo(0,0)};
   document.querySelectorAll('[data-h]').forEach(d=>d.onclick=()=>openHistory(d.dataset.h));
